@@ -452,6 +452,9 @@
 
 .nftw-dvr-thumb {
   display: none;
+  /* Twitch puts every canvas in the player at the top-left corner. */
+  position: static !important;
+  inset: auto !important;
   border: 2px solid #fff;
   border-radius: 4px;
   background: #000;
@@ -460,6 +463,11 @@
 
 .nftw-dvr-tip--thumb .nftw-dvr-thumb {
   display: block;
+}
+
+/* Reading this moment's picture: the last one, dimmed, meanwhile. */
+.nftw-dvr-tip--loading .nftw-dvr-thumb {
+  opacity: 0.5;
 }
 
 .nftw-dvr-tip-time {

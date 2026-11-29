@@ -2,7 +2,7 @@
 
 ## 1.10.0 — 2026-11-29
 
-- **DVR preview**: hovering the DVR seek bar shows a picture of that moment above the time, like the seek bar on past broadcasts. It uses Twitch's own preview pictures of the recording, and where Twitch hasn't made one yet (the last minutes, for example), a small snapshot the page took of the video while you watched. Snapshots stay in the page's memory and are never saved or sent. See PRIVACY.md.
+- **DVR preview**: hover the DVR seek bar to see a picture of that moment above the time. While a broadcast is live Twitch has no preview pictures of it yet, so the picture is the first frame of that 10-second piece of the recording, read from Twitch's video servers (only the start of the piece) and decoded in your browser, or a snapshot of what you watched in that tab. Twitch's own preview pictures are used when it has them. The pictures stay in the page's memory and are never saved or sent. See PRIVACY.md.
 
 ## 1.9.1 — 2026-10-25
 

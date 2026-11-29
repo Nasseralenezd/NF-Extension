@@ -11,9 +11,13 @@
  *
  * Hovering the bar shows a picture of that moment above the time: one of the
  * preview pictures Twitch keeps for the recording (the ones its own player
- * shows on past broadcasts) or, where Twitch has none yet, a small snapshot
- * this page took of the video while you watched. Snapshots stay in the page's
- * memory and are dropped when you leave the channel.
+ * shows on past broadcasts), a small snapshot this page took of the video
+ * while you watched, or else the first frame of that 10-second piece of the
+ * recording, read from Twitch's video servers (only the start of the piece is
+ * downloaded) and decoded by the browser. Twitch makes its preview pictures
+ * only after a broadcast ends, so on live channels most previews are those
+ * frames. All of them stay in the page's memory and are dropped when you
+ * leave the channel.
  *
  * It has no access to the extension's settings: dvr.js puts
  * <html data-nftw-dvr> while the feature is on and removes it when it's off.
@@ -32,6 +36,10 @@
   const SHOT_W = 256;
   const SHOT_H = 144;
   const THUMB_W = 192; // widest the preview gets, in CSS pixels
+  const VOD_MS = 30_000; // how often the recording's list of pieces is read again, while you hover
+  const FRAMES_KEPT = 400; // frames read from the recording, kept as small JPEGs
+  const FRAME_WAIT = 120; // the pointer rests this long (ms) before a frame is read
+  const PIECE_LIMIT = 3 << 20; // read at most this much of a piece to find its first frame
 
   let state = null; // the live channel on screen
   let dragging = null; // position on the bar (0..1) while dragging
@@ -41,6 +49,10 @@
   const sheets = new Map(); // preview picture sheet address -> Promise<HTMLImageElement | null>
   let paintToken = 0; // the latest preview asked for; older ones that finish late are dropped
   let shownKey = ''; // what the preview shows now
+  let vod = null; // the recording's pieces: { id, url, pieces: [{ start, end, url }], at, loading, broken, frames: url -> { blob, pending } }
+  let frameTimer = 0;
+  let frameBusy = false; // reading a frame from the recording
+  const noted = new Set();
 
   const enabled = () => document.documentElement.hasAttribute('data-nftw-dvr');
   const pageChannel = () => (location.pathname.split('/')[1] || '').toLowerCase();
@@ -222,12 +234,13 @@
         const data = await gql('query NFTwitchDvrPreviews($id: ID!) { video(id: $id) { seekPreviewsURL } }', { id: b.id });
         b.url = data.video?.seekPreviewsURL || null;
       }
-      if (b.url) {
-        const res = await fetch(b.url, { cache: 'no-cache' });
-        if (res.ok) b.data = parseBoard(await res.json(), b.url) || b.data;
-      }
-    } catch {
-      // No pictures for now (none made yet, or Twitch didn't answer): snapshots only.
+      if (!b.url) throw new Error('Twitch lists no preview pictures for this recording');
+      const res = await fetch(b.url, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`Twitch has no preview pictures for this recording yet (HTTP ${res.status})`);
+      b.data = parseBoard(await res.json(), b.url) || b.data;
+    } catch (error) {
+      // No pictures for now: snapshots and frames from the recording only.
+      note(error.message);
     } finally {
       b.loading = false;
     }
@@ -319,35 +332,316 @@
     return best;
   }
 
+  // Once in the console, for finding out why there's no preview.
+  function note(message) {
+    if (noted.has(message)) return;
+    noted.add(message);
+    console.info(`[NF Extension] DVR preview: ${message}`);
+  }
+
+  // The recording's smallest H.264 quality of at least 240p (from Twitch's list of qualities).
+  function pickVariant(text, base) {
+    const lines = text.split(/\r?\n/).map((line) => line.trim());
+    const variants = [];
+    lines.forEach((line, i) => {
+      if (!line.startsWith('#EXT-X-STREAM-INF:')) return;
+      const size = /RESOLUTION=(\d+)x(\d+)/.exec(line);
+      const codecs = /CODECS="([^"]*)"/.exec(line)?.[1] || '';
+      const uri = lines.slice(i + 1).find((l) => l && !l.startsWith('#'));
+      if (size && uri && (!codecs || codecs.includes('avc1'))) variants.push({ height: Number(size[2]), url: new URL(uri, base).href });
+    });
+    variants.sort((a, b) => a.height - b.height);
+    return (variants.find((v) => v.height >= 240) || variants[variants.length - 1])?.url || null;
+  }
+
+  // The pieces of a quality's playlist, with their times in the recording.
+  function parsePieces(text, base) {
+    if (text.includes('#EXT-X-MAP')) return null; // fragmented MP4, not read here
+    const pieces = [];
+    let start = 0;
+    let length = 0;
+    for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
+      if (line.startsWith('#EXTINF:')) length = parseFloat(line.slice(8));
+      else if (line && !line.startsWith('#') && length > 0) {
+        pieces.push({ start, end: start + length, url: new URL(line, base).href });
+        start += length;
+        length = 0;
+      }
+    }
+    return pieces;
+  }
+
+  // Reads the recording's list of pieces, again every 30 seconds as it grows.
+  // Returns whether it read (or tried to).
+  async function loadVod() {
+    const recording = state?.info?.recording;
+    if (!recording) return false;
+    if (vod?.id !== recording.id) vod = { id: recording.id, url: null, pieces: [], at: 0, loading: false, broken: false, frames: new Map() };
+    const v = vod;
+    if (v.broken || v.loading || Date.now() - v.at < VOD_MS) return false;
+    v.loading = true;
+    try {
+      if (!v.url) {
+        const master = await recordingPath(v.id);
+        const res = await fetch(master);
+        if (!res.ok) throw new Error(`the recording's qualities didn't load (HTTP ${res.status})`);
+        v.url = pickVariant(await res.text(), master);
+        if (!v.url) {
+          v.broken = true;
+          throw new Error('the recording has no H.264 quality to read frames from');
+        }
+      }
+      const res = await fetch(v.url, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`the recording's pieces didn't load (HTTP ${res.status})`);
+      const pieces = parsePieces(await res.text(), v.url);
+      if (!pieces) {
+        v.broken = true;
+        throw new Error('the recording is in fragmented MP4, frames are not read from it');
+      }
+      v.pieces = pieces;
+    } catch (error) {
+      note(error.message);
+    } finally {
+      v.at = Date.now();
+      v.loading = false;
+    }
+    return true;
+  }
+
+  // The piece of the recording that holds second t of the broadcast.
+  function vodPiece(t) {
+    const recording = state.info?.recording;
+    if (!recording || vod?.id !== recording.id) return null;
+    const at = t - recording.offset;
+    const { pieces } = vod;
+    let lo = 0;
+    let hi = pieces.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (at < pieces[mid].start) hi = mid - 1;
+      else if (at >= pieces[mid].end) lo = mid + 1;
+      else return pieces[mid];
+    }
+    return null;
+  }
+
+  function concat(parts) {
+    const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  }
+
+  // H.264 in Annex B form: the units after each 00 00 01 start code.
+  function nalUnits(data) {
+    const units = [];
+    let start = -1;
+    for (let i = 0; i + 2 < data.length; i++) {
+      if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 1) continue;
+      if (start >= 0) units.push(data.subarray(start, i));
+      start = i + 3;
+      i += 2;
+    }
+    if (start >= 0) units.push(data.subarray(start));
+    return units;
+  }
+
+  // Reads a piece of the recording (MPEG-TS) only as far as its first H.264
+  // key frame, and returns it with the stream's settings (SPS) in front.
+  async function firstKeyframe(reader) {
+    let buffer = new Uint8Array(0);
+    let videoPid = -1;
+    let pes = null; // the parts of the video packet being read
+    let sps = null;
+    let pps = null;
+    let read = 0;
+    const examine = (data) => {
+      let keyframe = false;
+      let settings = false;
+      for (const unit of nalUnits(data)) {
+        const type = unit[0] & 0x1f;
+        if (type === 7) [sps, settings] = [unit, true];
+        else if (type === 8) pps = unit;
+        else if (type === 5) keyframe = true;
+      }
+      if (!keyframe || !sps || !pps) return null;
+      const start = new Uint8Array([0, 0, 0, 1]);
+      return { data: settings ? data : concat([start, sps, start, pps, data]), sps };
+    };
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return pes ? examine(concat(pes)) : null;
+        read += value.length;
+        buffer = concat([buffer, value]);
+        let at = 0;
+        while (at + 188 <= buffer.length) {
+          if (buffer[at] !== 0x47) {
+            at++; // find the next packet
+            continue;
+          }
+          const packet = buffer.subarray(at, at + 188);
+          at += 188;
+          const pid = ((packet[1] & 0x1f) << 8) | packet[2];
+          const control = (packet[3] >> 4) & 3;
+          if (!(control & 1)) continue; // no payload
+          const offset = control & 2 ? 5 + packet[4] : 4;
+          if (offset >= 188) continue;
+          const payload = packet.subarray(offset);
+          const starts = packet[1] & 0x40 && payload.length > 9 && payload[0] === 0 && payload[1] === 0 && payload[2] === 1;
+          if (starts && videoPid < 0 && payload[3] >= 0xe0 && payload[3] <= 0xef) videoPid = pid;
+          if (pid !== videoPid) continue;
+          if (starts) {
+            const found = pes && examine(concat(pes));
+            if (found) return found;
+            pes = [payload.subarray(9 + payload[8])];
+          } else if (pes) {
+            pes.push(payload);
+          }
+        }
+        buffer = buffer.slice(at);
+        if (read > PIECE_LIMIT) return null;
+      }
+    } finally {
+      reader.cancel().catch(() => {}); // stop downloading the rest of the piece
+    }
+  }
+
+  async function decodeKeyframe({ data, sps }) {
+    const hex = (byte) => byte.toString(16).padStart(2, '0');
+    let frame = null;
+    let failure = null;
+    const decoder = new VideoDecoder({
+      output: (f) => (frame ? f.close() : (frame = f)),
+      error: (error) => (failure = error),
+    });
+    try {
+      decoder.configure({ codec: `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`, optimizeForLatency: true });
+      decoder.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data }));
+      await decoder.flush();
+    } catch (error) {
+      failure = failure || error;
+    } finally {
+      if (decoder.state !== 'closed') decoder.close();
+    }
+    if (!frame) throw new Error(`a frame couldn't be decoded (${failure?.message || 'no picture'})`);
+    return frame;
+  }
+
+  // The first frame of a piece of the recording, as a small JPEG.
+  async function pieceFrame(url) {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) throw new Error(`a piece of the recording didn't load (HTTP ${res.status})`);
+    const keyframe = await firstKeyframe(res.body.getReader());
+    if (!keyframe) throw new Error('no H.264 key frame found in a piece of the recording');
+    const frame = await decodeKeyframe(keyframe);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = SHOT_W;
+      canvas.height = SHOT_H;
+      draw(canvas, frame, 0, 0, frame.displayWidth, frame.displayHeight);
+      return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.7));
+    } finally {
+      frame.close();
+    }
+  }
+
+  // The recording's frame for second t: { blob, key } once read, 'wait' while
+  // it can still be read, or null when there's none.
+  function recordingFrame(t) {
+    const recording = state.info?.recording;
+    if (!recording || typeof VideoDecoder !== 'function') return null;
+    const current = vod?.id === recording.id ? vod : null;
+    if (current?.broken) return null;
+    const piece = vodPiece(t);
+    if (!piece) {
+      // Not listed: the list isn't read yet, or the recording didn't have this moment a moment ago.
+      const fresh = current && !current.loading && current.at && Date.now() - current.at < VOD_MS;
+      return fresh ? null : 'wait';
+    }
+    const frame = current.frames.get(piece.url);
+    if (!frame || frame.pending) return 'wait';
+    return frame.blob ? { blob: frame.blob, key: `piece:${piece.url}` } : null;
+  }
+
+  // Reads the frame under the pointer once it rests, one at a time.
+  function requestFrame() {
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(readHoveredFrame, FRAME_WAIT);
+  }
+
+  async function readHoveredFrame() {
+    if (frameBusy || hover == null || !state?.info) return;
+    frameBusy = true;
+    let changed = false;
+    try {
+      changed = await loadVod();
+      const piece = hover != null && vodPiece(hover * uptime());
+      if (piece && !vod.frames.has(piece.url)) {
+        const { frames } = vod;
+        const frame = { blob: null, pending: true };
+        frames.set(piece.url, frame);
+        if (frames.size > FRAMES_KEPT) frames.delete(frames.keys().next().value);
+        try {
+          frame.blob = await pieceFrame(piece.url);
+        } catch (error) {
+          note(error.message);
+          setTimeout(() => frames.get(piece.url) === frame && frames.delete(piece.url), VOD_MS); // try again later
+        }
+        frame.pending = false;
+        changed = true;
+      }
+    } finally {
+      frameBusy = false;
+    }
+    if (changed && hover != null) updateTip();
+  }
+
   // Shows the picture for second t of the broadcast above the time, or none.
   async function paintPreview(tip, t) {
     const canvas = tip.querySelector('.nftw-dvr-thumb');
     const token = ++paintToken;
+    // Twitch's own preview pictures of the recording.
     const tile = boardTile(t);
     if (tile) {
-      if (tile.key === shownKey) return;
+      if (tile.key === shownKey) return showThumb(tip, tile.key);
       const img = await loadSheet(tile.url);
       if (token !== paintToken) return;
       if (img && drawTile(canvas, img, tile)) return showThumb(tip, tile.key);
     }
+    // A snapshot from watching, or a frame read from the recording.
     const shot = nearestShot(t);
-    if (shot) {
-      const key = `shot:${shot.time}`;
-      if (key === shownKey) return;
-      const bitmap = await createImageBitmap(shot.blob).catch(() => null);
+    const frame = shot ? { blob: shot.blob, key: `shot:${shot.time}` } : recordingFrame(t);
+    if (frame === 'wait') {
+      requestFrame();
+      if (!shownKey) {
+        // Nothing to show meanwhile: a dark frame.
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      return showThumb(tip, shownKey || 'blank', true); // the last picture, dimmed, until this one is read
+    }
+    if (frame) {
+      if (frame.key === shownKey) return showThumb(tip, frame.key);
+      const bitmap = await createImageBitmap(frame.blob).catch(() => null);
       if (token !== paintToken) return bitmap?.close();
       if (bitmap) {
         draw(canvas, bitmap, 0, 0, bitmap.width, bitmap.height);
         bitmap.close();
-        return showThumb(tip, key);
+        return showThumb(tip, frame.key);
       }
     }
     showThumb(tip, '');
   }
 
-  function showThumb(tip, key) {
+  function showThumb(tip, key, loading = false) {
     shownKey = key;
     tip.classList.toggle('nftw-dvr-tip--thumb', !!key);
+    tip.classList.toggle('nftw-dvr-tip--loading', loading);
     placeTip(tip);
   }
 
@@ -470,6 +764,7 @@
       removeBar();
       shots = null;
       board = null;
+      vod = null;
       sheets.clear();
       return;
     }
