@@ -259,6 +259,10 @@ src/
 2. For Twitch, create `src/content/features/<name>.js` that calls `NFTwitch.register('<id>', { start(settings), stop(), update?(settings), onFavorites?(list) })`, and add it to `content_scripts[0].js` in [`manifest.json`](manifest.json), before `src/content/main.js`.
 3. For the other sites, add a script to the site's folder that reads your settings with `NFTwitchStorage.getSettings()` and follows changes with `NFTwitchStorage.onChange()`, and list it in that site's `content_scripts` entry.
 
+### Releasing
+
+Set `version` in [`manifest.json`](manifest.json), add a `## <version> — <date>` section to [CHANGELOG.md](CHANGELOG.md), commit, then push a matching tag (`git tag v1.10.0 && git push origin v1.10.0`). The [Release workflow](.github/workflows/release.yml) builds `nf-extension-<version>.zip` (`manifest.json`, `icons` and `src`) and publishes the release, with that changelog section as its notes.
+
 ## Troubleshooting
 
 - **A feature stopped working after a Twitch update.** Twitch changes its page now and then. Every selector the extension depends on is in the `SEL` table at the top of [`src/content/dom.js`](src/content/dom.js), plus a few marked rules in [`content.css`](src/content/content.css). Please [open an issue](https://github.com/Nasseralenezd/NF-Extension/issues) with what broke.

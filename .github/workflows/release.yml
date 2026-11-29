@@ -1,0 +1,57 @@
+# Publishes a release when a version tag is pushed (git tag v1.10.0 && git push origin v1.10.0).
+# The tag must match "version" in manifest.json. The zip holds what Chrome loads
+# (manifest.json, icons, src), and the notes come from that version's section of CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches manifest.json
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          manifest="$(jq -r .version manifest.json)"
+          if [ "$version" != "$manifest" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match manifest.json version $manifest"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the zip
+        run: git archive --format=zip -o "nf-extension-$VERSION.zip" HEAD manifest.json icons src
+
+      - name: Write the release notes
+        run: |
+          changes="$(awk -v head="## $VERSION " 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md | sed -e '/./,$!d')"
+          if [ -z "$changes" ]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          cat > notes.md <<NOTES
+          ## Install
+
+          1. Download **nf-extension-$VERSION.zip** below and extract it.
+          2. Open \`chrome://extensions\` (or \`edge://extensions\` / \`brave://extensions\`) and turn on **Developer mode**.
+          3. Click **Load unpacked** and select the extracted folder.
+
+          Updating? Replace your old folder's files with the new ones, click reload on the extension's card, then refresh your Twitch, Kick, YouTube and X tabs. Your favorites and settings carry over.
+
+          ## What's new in $VERSION
+
+          NOTES
+          printf '%s\n\nFull history: [CHANGELOG.md](%s/%s/blob/main/CHANGELOG.md)\n' "$changes" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> notes.md
+          cat notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "nf-extension-$VERSION.zip" --title "NF Extension $VERSION" --notes-file notes.md --verify-tag
