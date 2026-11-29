@@ -1,11 +1,14 @@
-# Publishes a release when a version tag is pushed (git tag v1.10.0 && git push origin v1.10.0).
-# The tag must match "version" in manifest.json. The zip holds what Chrome loads
-# (manifest.json, icons, src), and the notes come from that version's section of CHANGELOG.md.
+# Publishes a release for the version in manifest.json, either:
+# - from the Actions tab: Release → Run workflow (on main), which also creates the tag, or
+# - by pushing a matching tag: git tag v1.10.0 && git push origin v1.10.0
+# The zip holds what Chrome loads (manifest.json, icons, src), and the notes
+# come from that version's section of CHANGELOG.md.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,15 +16,24 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches manifest.json
+      - name: Work out the version
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          manifest="$(jq -r .version manifest.json)"
-          if [ "$version" != "$manifest" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match manifest.json version $manifest"
+          version="$(jq -r .version manifest.json)"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match manifest.json version $version"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF_NAME" != main ]; then
+            echo "::error::Run this from main, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::Release v$version already exists. Raise the version in manifest.json first."
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -51,7 +63,6 @@ jobs:
           printf '%s\n\nFull history: [CHANGELOG.md](%s/%s/blob/main/CHANGELOG.md)\n' "$changes" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> notes.md
           cat notes.md
 
+      # Creates the tag on this commit too, when it doesn't exist yet.
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "nf-extension-$VERSION.zip" --title "NF Extension $VERSION" --notes-file notes.md --verify-tag
+        run: gh release create "v$VERSION" "nf-extension-$VERSION.zip" --title "NF Extension $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

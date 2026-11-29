@@ -261,7 +261,7 @@ src/
 
 ### Releasing
 
-Set `version` in [`manifest.json`](manifest.json), add a `## <version> — <date>` section to [CHANGELOG.md](CHANGELOG.md), commit, then push a matching tag (`git tag v1.10.0 && git push origin v1.10.0`). The [Release workflow](.github/workflows/release.yml) builds `nf-extension-<version>.zip` (`manifest.json`, `icons` and `src`) and publishes the release, with that changelog section as its notes.
+Set `version` in [`manifest.json`](manifest.json), add a `## <version> — <date>` section to [CHANGELOG.md](CHANGELOG.md) and push it to `main`. Then on GitHub open **Actions → Release → Run workflow** (on `main`), or push a matching tag (`git tag v1.10.0 && git push origin v1.10.0`). The [Release workflow](.github/workflows/release.yml) builds `nf-extension-<version>.zip` (`manifest.json`, `icons` and `src`), tags the commit and publishes the release, with that changelog section as its notes.
 
 ## Troubleshooting
 
