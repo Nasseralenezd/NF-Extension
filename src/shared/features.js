@@ -185,7 +185,7 @@
       platform: 'twitch',
       group: 'player',
       name: 'DVR (rewind live streams)',
-      description: 'A seek bar over the whole broadcast on live channels: drag back to any moment, or use the arrow keys (10 s), and press LIVE to catch up. Needs a channel that keeps past broadcasts.',
+      description: 'A seek bar over the whole broadcast on live channels: hover it to preview a moment, drag back to it, or use the arrow keys (10 s), and press LIVE to catch up. Needs a channel that keeps past broadcasts.',
       status: 'live',
       default: false,
     },

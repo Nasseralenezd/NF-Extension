@@ -9,6 +9,12 @@
  * jumps back. Rewinding plays Twitch's own recording of the broadcast, which
  * runs only seconds behind live, so the channel must keep past broadcasts.
  *
+ * Hovering the bar shows a picture of that moment above the time: one of the
+ * preview pictures Twitch keeps for the recording (the ones its own player
+ * shows on past broadcasts) or, where Twitch has none yet, a small snapshot
+ * this page took of the video while you watched. Snapshots stay in the page's
+ * memory and are dropped when you leave the channel.
+ *
  * It has no access to the extension's settings: dvr.js puts
  * <html data-nftw-dvr> while the feature is on and removes it when it's off.
  */
@@ -19,9 +25,22 @@
   const LIVE_SNAP = 15; // this many seconds from the end counts as live
   const ARROW_STEP = 10;
   const INFO_MS = 5 * 60_000; // how often the stream's start and recording are read again
+  const BOARD_MS = 2 * 60_000; // how often the recording's preview pictures are listed again, while you hover
+  const SHEETS_KEPT = 12; // preview picture sheets kept loaded
+  const SHOT_STEP = 10; // a snapshot of the video every this many seconds of the broadcast...
+  const SHOT_MAX = 1500; // ...at most this many (over 4 hours)
+  const SHOT_W = 256;
+  const SHOT_H = 144;
+  const THUMB_W = 192; // widest the preview gets, in CSS pixels
 
   let state = null; // the live channel on screen
   let dragging = null; // position on the bar (0..1) while dragging
+  let hover = null; // position on the bar (0..1) under the pointer
+  let board = null; // the recording's preview pictures: { id, url, data, at, loading }
+  let shots = null; // snapshots taken while you watch: { key, map: bucket -> { time, blob } }
+  const sheets = new Map(); // preview picture sheet address -> Promise<HTMLImageElement | null>
+  let paintToken = 0; // the latest preview asked for; older ones that finish late are dropped
+  let shownKey = ''; // what the preview shows now
 
   const enabled = () => document.documentElement.hasAttribute('data-nftw-dvr');
   const pageChannel = () => (location.pathname.split('/')[1] || '').toLowerCase();
@@ -153,6 +172,215 @@
     node._nftwTimer = setTimeout(() => node.classList.remove('nftw-osd--on'), 2200);
   }
 
+  // Draws part of an image (a video frame, a sheet of previews) into the whole
+  // canvas, keeping its shape, with black around it if it's another shape.
+  function draw(canvas, source, sx, sy, sw, sh) {
+    const ctx = canvas.getContext('2d');
+    const k = Math.min(canvas.width / sw, canvas.height / sh);
+    const w = sw * k;
+    const h = sh * k;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, sx, sy, sw, sh, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  }
+
+  // Twitch's preview pictures for a recording come as sheets of small frames,
+  // one frame every few seconds, listed in a JSON file next to them:
+  // [{ quality: 'high', images: ['…-high-0.jpg', …], count, interval, cols, rows, width, height }, { quality: 'low', … }]
+  function parseBoard(json, url) {
+    const list = Array.isArray(json) ? json : [];
+    const entry = list.find((e) => e?.quality === 'high') || list[0];
+    if (!entry || !Array.isArray(entry.images) || !entry.images.length) return null;
+    const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+    const [interval, cols, rows, width, height] = [entry.interval, entry.cols, entry.rows, entry.width, entry.height].map(num);
+    if (!interval || !cols || !rows || !width || !height) return null;
+    const count = num(entry.count) || entry.images.length * cols * rows;
+    const last = entry.images.length - 1;
+    const images = entry.images.map((name, i) => {
+      const address = new URL(name, url);
+      if (i === last) address.searchParams.set('n', String(count)); // the last sheet fills up as the broadcast goes on
+      return address.protocol === 'https:' ? address.href : '';
+    });
+    return { interval, cols, rows, width, height, count, images };
+  }
+
+  // Lists the recording's preview pictures, and again every few minutes while
+  // you hover the bar, as the broadcast goes on.
+  async function loadBoard() {
+    const recording = state?.info?.recording;
+    if (!recording) return;
+    if (board?.id !== recording.id) {
+      board = { id: recording.id, url: null, data: null, at: 0, loading: false };
+      sheets.clear();
+    }
+    const b = board;
+    if (b.loading || Date.now() - b.at < BOARD_MS) return;
+    b.loading = true;
+    b.at = Date.now();
+    try {
+      if (!b.url) {
+        const data = await gql('query NFTwitchDvrPreviews($id: ID!) { video(id: $id) { seekPreviewsURL } }', { id: b.id });
+        b.url = data.video?.seekPreviewsURL || null;
+      }
+      if (b.url) {
+        const res = await fetch(b.url, { cache: 'no-cache' });
+        if (res.ok) b.data = parseBoard(await res.json(), b.url) || b.data;
+      }
+    } catch {
+      // No pictures for now (none made yet, or Twitch didn't answer): snapshots only.
+    } finally {
+      b.loading = false;
+    }
+    if (hover != null) updateTip();
+  }
+
+  // The preview picture for this moment of the broadcast, if Twitch has made it.
+  function boardTile(t) {
+    const recording = state.info?.recording;
+    const b = recording && board?.id === recording.id ? board.data : null;
+    if (!b) return null;
+    const index = Math.floor((t - recording.offset) / b.interval);
+    if (index < 0 || index >= b.count) return null;
+    const perSheet = b.cols * b.rows;
+    const url = b.images[Math.floor(index / perSheet)];
+    if (!url) return null;
+    const within = index % perSheet;
+    return { key: `${url}#${within}`, url, col: within % b.cols, row: Math.floor(within / b.cols), board: b };
+  }
+
+  function loadSheet(url) {
+    let loading = sheets.get(url);
+    if (!loading) {
+      const img = new Image();
+      img.src = url;
+      loading = img.decode().then(
+        () => img,
+        () => {
+          setTimeout(() => sheets.get(url) === loading && sheets.delete(url), BOARD_MS); // try again later
+          return null;
+        }
+      );
+    }
+    sheets.delete(url); // most recently used last
+    sheets.set(url, loading);
+    if (sheets.size > SHEETS_KEPT) sheets.delete(sheets.keys().next().value);
+    return loading;
+  }
+
+  function drawTile(canvas, img, tile) {
+    const { cols, width, height } = tile.board;
+    const scale = img.naturalWidth / (cols * width); // the sheet may be stored at another size
+    const sw = width * scale;
+    const sh = height * scale;
+    const sy = tile.row * sh;
+    if (!scale || sy + sh > img.naturalHeight + 1) return false; // a last sheet that doesn't have this frame yet
+    draw(canvas, img, tile.col * sw, sy, sw, sh);
+    return true;
+  }
+
+  const shotsKey = () => `${state.login}:${state.info.startedAt}`;
+
+  // A small snapshot of the video every 10 seconds of the broadcast you watch,
+  // for where Twitch has no preview pictures (yet).
+  function takeShot() {
+    const video = document.querySelector('[data-a-target="video-player"] video');
+    if (!video || video.paused || video.seeking || video.readyState < 3 || !video.videoWidth || document.hidden || state.busy) return;
+    if (document.querySelector('[data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]')) return; // an ad is on
+    if (shots?.key !== shotsKey()) shots = { key: shotsKey(), map: new Map() };
+    let latency = 0; // live plays a few seconds behind the broadcast
+    if (!state.dvr) {
+      try {
+        latency = Math.min(60, Math.max(0, Number(state.player.getLiveLatency?.()) || 0));
+      } catch {}
+    }
+    const time = position() - latency;
+    const bucket = Math.floor(time / SHOT_STEP);
+    if (shots.map.has(bucket)) return;
+    const shot = { time, blob: null };
+    shots.map.set(bucket, shot);
+    if (shots.map.size > SHOT_MAX) shots.map.delete(shots.map.keys().next().value);
+    const canvas = document.createElement('canvas');
+    canvas.width = SHOT_W;
+    canvas.height = SHOT_H;
+    try {
+      draw(canvas, video, 0, 0, video.videoWidth, video.videoHeight);
+      canvas.toBlob((blob) => (shot.blob = blob), 'image/jpeg', 0.7);
+    } catch {}
+  }
+
+  function nearestShot(t) {
+    if (shots?.key !== shotsKey()) return null;
+    const bucket = Math.floor(t / SHOT_STEP);
+    let best = null;
+    for (const b of [bucket, bucket - 1, bucket + 1]) {
+      const shot = shots.map.get(b);
+      if (shot?.blob && Math.abs(shot.time - t) <= SHOT_STEP && (!best || Math.abs(shot.time - t) < Math.abs(best.time - t))) best = shot;
+    }
+    return best;
+  }
+
+  // Shows the picture for second t of the broadcast above the time, or none.
+  async function paintPreview(tip, t) {
+    const canvas = tip.querySelector('.nftw-dvr-thumb');
+    const token = ++paintToken;
+    const tile = boardTile(t);
+    if (tile) {
+      if (tile.key === shownKey) return;
+      const img = await loadSheet(tile.url);
+      if (token !== paintToken) return;
+      if (img && drawTile(canvas, img, tile)) return showThumb(tip, tile.key);
+    }
+    const shot = nearestShot(t);
+    if (shot) {
+      const key = `shot:${shot.time}`;
+      if (key === shownKey) return;
+      const bitmap = await createImageBitmap(shot.blob).catch(() => null);
+      if (token !== paintToken) return bitmap?.close();
+      if (bitmap) {
+        draw(canvas, bitmap, 0, 0, bitmap.width, bitmap.height);
+        bitmap.close();
+        return showThumb(tip, key);
+      }
+    }
+    showThumb(tip, '');
+  }
+
+  function showThumb(tip, key) {
+    shownKey = key;
+    tip.classList.toggle('nftw-dvr-tip--thumb', !!key);
+    placeTip(tip);
+  }
+
+  // Over the pointer, but kept inside the bar at both ends.
+  function placeTip(tip) {
+    if (hover == null) return;
+    const width = tip.parentElement.clientWidth;
+    const half = Math.min(width / 2, tip.offsetWidth / 2);
+    tip.style.left = `${Math.min(width - half, Math.max(half, hover * width))}px`;
+  }
+
+  function updateTip() {
+    const tip = document.getElementById(BAR_ID)?.querySelector('.nftw-dvr-tip');
+    if (!tip || hover == null || !state?.info) return;
+    const t = hover * uptime();
+    tip.querySelector('.nftw-dvr-tip-time').textContent = clock(t);
+    // A smaller preview on a small player.
+    const canvas = tip.querySelector('.nftw-dvr-thumb');
+    const w = Math.round(Math.min(THUMB_W, Math.max(128, tip.parentElement.clientWidth * 0.3)));
+    const h = Math.round((w * 9) / 16);
+    const ratio = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      shownKey = ''; // resizing cleared it
+    }
+    placeTip(tip);
+    loadBoard();
+    paintPreview(tip, t);
+  }
+
   function buildBar() {
     const el = (tag, className, text) => {
       const node = document.createElement(tag);
@@ -170,7 +398,9 @@
     track.setAttribute('role', 'slider');
     track.setAttribute('aria-label', 'Rewind');
     const tip = el('span', 'nftw-dvr-tip');
+    tip.append(el('canvas', 'nftw-dvr-thumb'), el('span', 'nftw-dvr-tip-time'));
     track.append(el('span', 'nftw-dvr-fill'), tip);
+    shownKey = ''; // a new, empty preview
 
     const fraction = (event) => {
       const rect = track.getBoundingClientRect();
@@ -180,18 +410,24 @@
       if (event.button !== 0) return;
       track.setPointerCapture(event.pointerId);
       dragging = fraction(event);
+      bar.classList.add('nftw-dvr--dragging');
       render();
     });
     track.addEventListener('pointermove', (event) => {
-      const f = fraction(event);
-      tip.textContent = clock(f * uptime());
-      tip.style.left = `${f * 100}%`;
+      hover = fraction(event);
+      updateTip();
       if (dragging != null) {
-        dragging = f;
+        dragging = hover;
         render();
       }
     });
+    track.addEventListener('pointerleave', () => {
+      if (dragging != null) return;
+      hover = null;
+      paintToken++; // drop a preview still loading
+    });
     track.addEventListener('pointerup', () => {
+      bar.classList.remove('nftw-dvr--dragging');
       if (dragging == null) return;
       const target = dragging * uptime();
       dragging = null;
@@ -232,6 +468,9 @@
     if (!enabled()) {
       if (state?.dvr) goLive();
       removeBar();
+      shots = null;
+      board = null;
+      sheets.clear();
       return;
     }
     const player = findPlayer();
@@ -255,6 +494,7 @@
     }
     if (!state.info) return removeBar();
     render();
+    takeShot();
   }
 
   // Arrow keys jump 10 seconds back or ahead, unless you're typing.

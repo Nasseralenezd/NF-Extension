@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0 — 2026-11-29
+
+- **DVR preview**: hovering the DVR seek bar shows a picture of that moment above the time, like the seek bar on past broadcasts. It uses Twitch's own preview pictures of the recording, and where Twitch hasn't made one yet (the last minutes, for example), a small snapshot the page took of the video while you watched. Snapshots stay in the page's memory and are never saved or sent. See PRIVACY.md.
+
 ## 1.9.1 — 2026-10-25
 
 - **Import on Linux** now works. The browser closes the popup as soon as the file picker opens on Linux (and ChromeOS), so the picked file never arrived. There, **Import** now opens the popup in a tab, where you click Import again and pick your file.
