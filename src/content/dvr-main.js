@@ -437,76 +437,91 @@
   function nalUnits(data) {
     const units = [];
     let start = -1;
+    const add = (end) => {
+      while (end > start && data[end - 1] === 0) end--; // the next start code's leading zero
+      if (end > start) units.push(data.subarray(start, end));
+    };
     for (let i = 0; i + 2 < data.length; i++) {
       if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 1) continue;
-      if (start >= 0) units.push(data.subarray(start, i));
+      if (start >= 0) add(i);
       start = i + 3;
       i += 2;
     }
-    if (start >= 0) units.push(data.subarray(start));
+    if (start >= 0) add(data.length);
     return units;
   }
 
   const hex = (byte) => byte.toString(16).padStart(2, '0');
 
+  // The first H.264 key frame in the video stream read so far, with the
+  // stream's settings (SPS, PPS) in front: { codec, data }, or null to read on.
+  function tsKeyframe(stream, ended) {
+    const units = nalUnits(stream);
+    let sps = null;
+    let pps = null;
+    for (let i = 0; i < units.length; i++) {
+      const type = units[i][0] & 0x1f;
+      if (type === 7) sps = units[i];
+      else if (type === 8) pps = units[i];
+      else if (type === 5 && sps && pps) {
+        // The key frame's slices: this one and any that continue the same picture.
+        const picture = [units[i]];
+        let next = i + 1;
+        while (next < units.length && (units[next][0] & 0x1f) === 5 && !(units[next][1] & 0x80)) picture.push(units[next++]);
+        if (next >= units.length && !ended) return null; // its end hasn't arrived yet
+        const start = new Uint8Array([0, 0, 0, 1]);
+        return {
+          codec: `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,
+          data: concat([sps, pps, ...picture].flatMap((unit) => [start, unit])),
+        };
+      }
+    }
+    return null;
+  }
+
   // Reads an MPEG-TS piece of the recording only as far as its first H.264
-  // key frame: { codec, data } with the stream's settings (SPS, PPS) in front.
+  // key frame. Its video packets are read as one stream, since a frame can
+  // end in the packet after its own.
   async function firstTsKeyframe(reader) {
     let buffer = new Uint8Array(0);
     let videoPid = -1;
-    let pes = null; // the parts of the video packet being read
-    let sps = null;
-    let pps = null;
+    let started = false; // reached the first video packet's start
+    const video = [];
     let read = 0;
-    const examine = (data) => {
-      let keyframe = false;
-      let settings = false;
-      for (const unit of nalUnits(data)) {
-        const type = unit[0] & 0x1f;
-        if (type === 7) [sps, settings] = [unit, true];
-        else if (type === 8) pps = unit;
-        else if (type === 5) keyframe = true;
-      }
-      if (!keyframe || !sps || !pps) return null;
-      const start = new Uint8Array([0, 0, 0, 1]);
-      return {
-        codec: `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,
-        data: settings ? data : concat([start, sps, start, pps, data]),
-      };
-    };
     try {
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) return pes ? examine(concat(pes)) : null;
-        read += value.length;
-        buffer = concat([buffer, value]);
-        let at = 0;
-        while (at + 188 <= buffer.length) {
-          if (buffer[at] !== 0x47) {
-            at++; // find the next packet
-            continue;
+        if (value) {
+          read += value.length;
+          buffer = concat([buffer, value]);
+          let at = 0;
+          while (at + 188 <= buffer.length) {
+            if (buffer[at] !== 0x47) {
+              at++; // find the next packet
+              continue;
+            }
+            const packet = buffer.subarray(at, at + 188);
+            at += 188;
+            const pid = ((packet[1] & 0x1f) << 8) | packet[2];
+            const control = (packet[3] >> 4) & 3;
+            if (!(control & 1)) continue; // no payload
+            const offset = control & 2 ? 5 + packet[4] : 4;
+            if (offset >= 188) continue;
+            const payload = packet.subarray(offset);
+            const pesStart = packet[1] & 0x40 && payload.length > 9 && payload[0] === 0 && payload[1] === 0 && payload[2] === 1;
+            if (pesStart && videoPid < 0 && payload[3] >= 0xe0 && payload[3] <= 0xef) videoPid = pid;
+            if (pid !== videoPid) continue;
+            if (pesStart) {
+              started = true;
+              video.push(payload.subarray(9 + payload[8])); // without the packet's header
+            } else if (started) {
+              video.push(payload);
+            }
           }
-          const packet = buffer.subarray(at, at + 188);
-          at += 188;
-          const pid = ((packet[1] & 0x1f) << 8) | packet[2];
-          const control = (packet[3] >> 4) & 3;
-          if (!(control & 1)) continue; // no payload
-          const offset = control & 2 ? 5 + packet[4] : 4;
-          if (offset >= 188) continue;
-          const payload = packet.subarray(offset);
-          const starts = packet[1] & 0x40 && payload.length > 9 && payload[0] === 0 && payload[1] === 0 && payload[2] === 1;
-          if (starts && videoPid < 0 && payload[3] >= 0xe0 && payload[3] <= 0xef) videoPid = pid;
-          if (pid !== videoPid) continue;
-          if (starts) {
-            const found = pes && examine(concat(pes));
-            if (found) return found;
-            pes = [payload.subarray(9 + payload[8])];
-          } else if (pes) {
-            pes.push(payload);
-          }
+          buffer = buffer.slice(at);
         }
-        buffer = buffer.slice(at);
-        if (read > PIECE_LIMIT) return null;
+        const found = tsKeyframe(concat(video), done);
+        if (found || done || read > PIECE_LIMIT) return found;
       }
     } finally {
       reader.cancel().catch(() => {}); // stop downloading the rest of the piece
