@@ -49,7 +49,7 @@
   const sheets = new Map(); // preview picture sheet address -> Promise<HTMLImageElement | null>
   let paintToken = 0; // the latest preview asked for; older ones that finish late are dropped
   let shownKey = ''; // what the preview shows now
-  let vod = null; // the recording's pieces: { id, url, pieces: [{ start, end, url }], at, loading, broken, frames: url -> { blob, pending } }
+  let vod = null; // the recording's pieces: { id, url, pieces: [{ start, end, url, init }], at, loading, broken, frames: url -> { blob, pending }, inits }
   let frameTimer = 0;
   let frameBusy = false; // reading a frame from the recording
   const noted = new Set();
@@ -355,15 +355,18 @@
   }
 
   // The pieces of a quality's playlist, with their times in the recording.
+  // Recordings come as MPEG-TS pieces, or as fragmented MP4 pieces that need
+  // the playlist's init file (#EXT-X-MAP) to be read.
   function parsePieces(text, base) {
-    if (text.includes('#EXT-X-MAP')) return null; // fragmented MP4, not read here
     const pieces = [];
     let start = 0;
     let length = 0;
+    let init = null;
     for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
       if (line.startsWith('#EXTINF:')) length = parseFloat(line.slice(8));
+      else if (line.startsWith('#EXT-X-MAP:')) init = new URL(/URI="([^"]+)"/.exec(line)?.[1] || '', base).href;
       else if (line && !line.startsWith('#') && length > 0) {
-        pieces.push({ start, end: start + length, url: new URL(line, base).href });
+        pieces.push({ start, end: start + length, url: new URL(line, base).href, init });
         start += length;
         length = 0;
       }
@@ -376,7 +379,7 @@
   async function loadVod() {
     const recording = state?.info?.recording;
     if (!recording) return false;
-    if (vod?.id !== recording.id) vod = { id: recording.id, url: null, pieces: [], at: 0, loading: false, broken: false, frames: new Map() };
+    if (vod?.id !== recording.id) vod = { id: recording.id, url: null, pieces: [], at: 0, loading: false, broken: false, frames: new Map(), inits: new Map() };
     const v = vod;
     if (v.broken || v.loading || Date.now() - v.at < VOD_MS) return false;
     v.loading = true;
@@ -393,12 +396,7 @@
       }
       const res = await fetch(v.url, { cache: 'no-cache' });
       if (!res.ok) throw new Error(`the recording's pieces didn't load (HTTP ${res.status})`);
-      const pieces = parsePieces(await res.text(), v.url);
-      if (!pieces) {
-        v.broken = true;
-        throw new Error('the recording is in fragmented MP4, frames are not read from it');
-      }
-      v.pieces = pieces;
+      v.pieces = parsePieces(await res.text(), v.url);
     } catch (error) {
       note(error.message);
     } finally {
@@ -449,9 +447,11 @@
     return units;
   }
 
-  // Reads a piece of the recording (MPEG-TS) only as far as its first H.264
-  // key frame, and returns it with the stream's settings (SPS) in front.
-  async function firstKeyframe(reader) {
+  const hex = (byte) => byte.toString(16).padStart(2, '0');
+
+  // Reads an MPEG-TS piece of the recording only as far as its first H.264
+  // key frame: { codec, data } with the stream's settings (SPS, PPS) in front.
+  async function firstTsKeyframe(reader) {
     let buffer = new Uint8Array(0);
     let videoPid = -1;
     let pes = null; // the parts of the video packet being read
@@ -469,7 +469,10 @@
       }
       if (!keyframe || !sps || !pps) return null;
       const start = new Uint8Array([0, 0, 0, 1]);
-      return { data: settings ? data : concat([start, sps, start, pps, data]), sps };
+      return {
+        codec: `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,
+        data: settings ? data : concat([start, sps, start, pps, data]),
+      };
     };
     try {
       for (;;) {
@@ -510,8 +513,140 @@
     }
   }
 
-  async function decodeKeyframe({ data, sps }) {
-    const hex = (byte) => byte.toString(16).padStart(2, '0');
+  // MP4 boxes in data from start to end: [{ type, at, start (of its contents), end }].
+  // The last one may end past the data that has arrived so far.
+  function boxes(data, start = 0, end = data.length) {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const list = [];
+    for (let at = start; at + 8 <= end; ) {
+      let size = view.getUint32(at);
+      let header = 8;
+      if (size === 1) {
+        if (at + 16 > end) break;
+        size = Number(view.getBigUint64(at + 8));
+        header = 16;
+      } else if (size === 0) {
+        size = end - at;
+      }
+      if (size < header) break;
+      list.push({ type: String.fromCharCode(...data.subarray(at + 4, at + 8)), at, start: at + header, end: at + size });
+      at += size;
+    }
+    return list;
+  }
+
+  // The box found by following these types down from box (or from the top).
+  function findBox(data, box, ...types) {
+    for (const type of types) {
+      box = box && boxes(data, box.start, Math.min(box.end, data.length)).find((b) => b.type === type);
+    }
+    return box || null;
+  }
+
+  // A fragmented MP4 recording's init file: which track is the video, and
+  // the H.264 settings the decoder needs.
+  function parseInit(data) {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const moov = boxes(data).find((b) => b.type === 'moov');
+    for (const trak of moov ? boxes(data, moov.start, moov.end).filter((b) => b.type === 'trak') : []) {
+      const hdlr = findBox(data, trak, 'mdia', 'hdlr');
+      if (!hdlr || String.fromCharCode(...data.subarray(hdlr.start + 8, hdlr.start + 12)) !== 'vide') continue;
+      const tkhd = findBox(data, trak, 'tkhd');
+      const stsd = findBox(data, trak, 'mdia', 'minf', 'stbl', 'stsd');
+      const entry = stsd && boxes(data, stsd.start + 8, stsd.end)[0];
+      if (!tkhd || !entry) break;
+      if (entry.type !== 'avc1' && entry.type !== 'avc3') throw new Error(`the recording's video is ${entry.type}, not H.264`);
+      const avcC = boxes(data, entry.start + 78, entry.end).find((b) => b.type === 'avcC'); // after the visual sample entry's fixed fields
+      if (!avcC) break;
+      const description = data.slice(avcC.start, avcC.end);
+      return {
+        trackId: view.getUint32(tkhd.start + (data[tkhd.start] === 1 ? 20 : 12)),
+        codec: `avc1.${hex(description[1])}${hex(description[2])}${hex(description[3])}`,
+        description,
+        lengthSize: (description[4] & 3) + 1,
+      };
+    }
+    throw new Error("no H.264 video found in the recording's init file");
+  }
+
+  // The first key frame of the video track in the fragments (moof + mdat)
+  // that have arrived so far, or null to read on.
+  function findMp4Keyframe(data, init) {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    for (const moof of boxes(data)) {
+      if (moof.type !== 'moof' || moof.end > data.length) continue;
+      for (const traf of boxes(data, moof.start, moof.end)) {
+        if (traf.type !== 'traf') continue;
+        const tfhd = findBox(data, traf, 'tfhd');
+        const trun = findBox(data, traf, 'trun');
+        if (!tfhd || !trun || view.getUint32(tfhd.start + 4) !== init.trackId) continue;
+        // Where the samples are, and the first one's size.
+        const tfhdFlags = view.getUint32(tfhd.start) & 0xffffff;
+        let at = tfhd.start + 8;
+        let base = moof.at;
+        if (tfhdFlags & 0x1) {
+          base = Number(view.getBigUint64(at));
+          at += 8;
+        }
+        if (tfhdFlags & 0x2) at += 4;
+        if (tfhdFlags & 0x8) at += 4;
+        let size = tfhdFlags & 0x10 ? view.getUint32(at) : 0;
+        const trunFlags = view.getUint32(trun.start) & 0xffffff;
+        at = trun.start + 8;
+        let offset = 0;
+        if (trunFlags & 0x1) {
+          offset = view.getInt32(at);
+          at += 4;
+        }
+        if (trunFlags & 0x4) at += 4;
+        if (trunFlags & 0x100) at += 4;
+        if (trunFlags & 0x200) size = view.getUint32(at);
+        if (!view.getUint32(trun.start + 4) || !size) continue;
+        const start = base + offset;
+        if (start + size > data.length) return null; // its data hasn't arrived yet
+        const sample = data.subarray(start, start + size);
+        // Length-prefixed H.264 units: is one of them a key frame (IDR)?
+        for (let i = 0; i + init.lengthSize < sample.length; ) {
+          let length = 0;
+          for (let k = 0; k < init.lengthSize; k++) length = length * 256 + sample[i + k];
+          if ((sample[i + init.lengthSize] & 0x1f) === 5) return { codec: init.codec, description: init.description, data: sample };
+          i += init.lengthSize + length;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function firstMp4Keyframe(reader, init) {
+    let data = new Uint8Array(0);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) data = concat([data, value]);
+        const found = findMp4Keyframe(data, init);
+        if (found) return found;
+        if (done || data.length > PIECE_LIMIT) return null;
+      }
+    } finally {
+      reader.cancel().catch(() => {}); // stop downloading the rest of the piece
+    }
+  }
+
+  // The init file of a fragmented MP4 recording, read once.
+  function loadInit(url) {
+    let loading = vod.inits.get(url);
+    if (!loading) {
+      loading = fetch(url).then(async (res) => {
+        if (!res.ok) throw new Error(`the recording's init file didn't load (HTTP ${res.status})`);
+        return parseInit(new Uint8Array(await res.arrayBuffer()));
+      });
+      loading.catch(() => vod?.inits.get(url) === loading && vod.inits.delete(url)); // try again next time
+      vod.inits.set(url, loading);
+    }
+    return loading;
+  }
+
+  async function decodeKeyframe({ codec, description, data }) {
     let frame = null;
     let failure = null;
     const decoder = new VideoDecoder({
@@ -519,7 +654,7 @@
       error: (error) => (failure = error),
     });
     try {
-      decoder.configure({ codec: `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`, optimizeForLatency: true });
+      decoder.configure({ codec, optimizeForLatency: true, ...(description && { description }) });
       decoder.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data }));
       await decoder.flush();
     } catch (error) {
@@ -532,11 +667,13 @@
   }
 
   // The first frame of a piece of the recording, as a small JPEG.
-  async function pieceFrame(url) {
-    const res = await fetch(url);
+  async function pieceFrame(piece) {
+    const init = piece.init && (await loadInit(piece.init));
+    const res = await fetch(piece.url);
     if (!res.ok || !res.body) throw new Error(`a piece of the recording didn't load (HTTP ${res.status})`);
-    const keyframe = await firstKeyframe(res.body.getReader());
-    if (!keyframe) throw new Error('no H.264 key frame found in a piece of the recording');
+    const reader = res.body.getReader();
+    const keyframe = init ? await firstMp4Keyframe(reader, init) : await firstTsKeyframe(reader);
+    if (!keyframe) throw new Error(`no H.264 key frame found in a piece of the recording (${init ? 'MP4' : 'TS'})`);
     const frame = await decodeKeyframe(keyframe);
     try {
       const canvas = document.createElement('canvas');
@@ -586,7 +723,7 @@
         frames.set(piece.url, frame);
         if (frames.size > FRAMES_KEPT) frames.delete(frames.keys().next().value);
         try {
-          frame.blob = await pieceFrame(piece.url);
+          frame.blob = await pieceFrame(piece);
         } catch (error) {
           note(error.message);
           setTimeout(() => frames.get(piece.url) === frame && frames.delete(piece.url), VOD_MS); // try again later
