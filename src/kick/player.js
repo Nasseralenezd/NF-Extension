@@ -25,6 +25,17 @@
     return [...document.querySelectorAll(`[data-testid="${testId}"]`)].find(shown) || null;
   }
 
+  /**
+   * Kick's newer player takes its controls (and so the buttons above) away
+   * while the pointer rests; a mouse move over the video brings them back
+   * for a few seconds.
+   */
+  function wake(v = video()) {
+    if (!v) return;
+    const r = v.getBoundingClientRect();
+    v.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+  }
+
   /** The buttons on the right of the player's controls (PiP, Clip, Theater, Fullscreen, Settings). */
   function controls() {
     return button('video-player-fullscreen')?.parentElement || null;
@@ -53,7 +64,12 @@
     node._timer = setTimeout(() => node.classList.remove('nftw-osd--on'), 1400);
   }
 
-  /** A button for the player's controls, drawn like Kick's own (it borrows their classes). */
+  // What makes Kick's own player buttons look the way they do: classes in
+  // older players, these data attributes (size, padding, hover) in newer ones.
+  // (Not data-scope / data-part: on Kick's buttons those mark a tooltip, which ours don't have.)
+  const LOOK = ['data-slot', 'data-variant', 'data-size', 'data-icon-only'];
+
+  /** A button for the player's controls, drawn like Kick's own (it borrows their look). */
   function playerButton(id, label, paths, onClick) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
@@ -66,13 +82,24 @@
       path.setAttribute('d', d);
       svg.append(path);
     }
+    const ref = button('video-player-theatre-mode') || button('video-player-fullscreen');
     const node = document.createElement('button');
     node.id = id;
     node.type = 'button';
-    node.className = `${button('video-player-theatre-mode')?.className || ''} nftw-kick-btn`;
+    node.className = `${ref?.className || ''} nftw-kick-btn`;
+    for (const name of LOOK) if (ref?.hasAttribute(name)) node.setAttribute(name, ref.getAttribute(name));
     node.title = label;
     node.setAttribute('aria-label', label);
-    node.append(svg);
+    // Newer players wrap the icon in a span of their own.
+    const wrap = ref?.querySelector(':scope > [data-slot="button-adornment"]');
+    if (wrap) {
+      const span = document.createElement('span');
+      for (const name of ['data-scope', 'data-part', 'data-slot', 'aria-hidden']) if (wrap.hasAttribute(name)) span.setAttribute(name, wrap.getAttribute(name));
+      span.append(svg);
+      node.append(span);
+    } else {
+      node.append(svg);
+    }
     node.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -94,5 +121,5 @@
     }
   }
 
-  globalThis.NFTwitchKickPlayer = { video, box, button, controls, channel, toast, playerButton, isTyping, alive };
+  globalThis.NFTwitchKickPlayer = { video, box, button, wake, controls, channel, toast, playerButton, isTyping, alive };
 })();

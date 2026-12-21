@@ -2,7 +2,9 @@
  * Shortcuts & screenshot on kick.com, wherever Kick's player is:
  *   S screenshot   P picture-in-picture
  * Kick's player already has T theater, F fullscreen, M mute and C clip, so
- * those stay Kick's. Keys are ignored while you type (chat, search) or hold
+ * those stay Kick's. Kick's newer player also turns captions on and off with
+ * P; here P stays picture-in-picture (captions are still on Kick's CC
+ * button). Keys are ignored while you type (chat, search) or hold
  * Ctrl / Alt / Cmd. Optionally adds a camera button to the player.
  */
 (async function () {
@@ -23,6 +25,7 @@
         screenshot();
         break;
       case 'p':
+        event.stopImmediatePropagation(); // not Kick's captions as well
         pictureInPicture();
         break;
       default:
@@ -92,12 +95,13 @@
   function setEnabled(on) {
     clearInterval(timer);
     timer = 0;
-    document.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keydown', onKeyDown, true);
     if (!on) {
       document.getElementById(BUTTON_ID)?.remove();
       return;
     }
-    document.addEventListener('keydown', onKeyDown);
+    // On window, capturing, so P gets here before Kick's own shortcuts.
+    window.addEventListener('keydown', onKeyDown, true);
     timer = setInterval(ensureButton, CHECK_MS);
     ensureButton();
   }

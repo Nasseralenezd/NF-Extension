@@ -290,7 +290,7 @@
     const user = cur().users[fav.login];
     const name = user?.displayName || fav.login;
     const status = user?.live
-      ? [el('span', { class: 'live-dot' }), `${formatViewers(user.viewers)}${user.game ? ` · ${user.game}` : ''}`]
+      ? [el('span', { class: 'live-dot' }), `${user.hideViewers ? 'Live' : formatViewers(user.viewers)}${user.game ? ` · ${user.game}` : ''}`]
       : user === null
         ? 'Channel not found'
         : user

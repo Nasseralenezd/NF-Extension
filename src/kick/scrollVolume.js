@@ -1,13 +1,16 @@
 /*
  * Scroll volume on kick.com: the mouse wheel over Kick's player turns the
  * volume up or down, with its own switch and step in the popup's Kick tab
- * ("Scroll volume"). Kick's own volume slider
- * follows the video, and the new volume is saved in Kick's "volume" cookie,
- * as Kick's slider does, so it sticks after a reload.
+ * ("Scroll volume"). The new volume is also set on Kick's own volume
+ * slider, so Kick's player knows it: its slider shows it, mute and unmute
+ * come back to it, and Kick saves it in its "volume" cookie, so it sticks
+ * after a reload. (Older players followed the video by themselves; there the
+ * cookie is written directly.)
  */
 (async function () {
   const store = globalThis.NFTwitchStorage;
   const PLAYER = '#injected-channel-player, #injected-embedded-channel-player-video';
+  const SLIDER = '[role="slider"][aria-label="Volume"]';
   // Kick applies the volume at once, but during a quick scroll each tick
   // still builds on the last value we set rather than re-reading the video.
   const BURST_MS = 400;
@@ -50,6 +53,7 @@
     video.volume = next;
     video.muted = next === 0;
     save(next);
+    tellKick(player, video, next);
     // On unmute, Kick's player restores the volume (and cookie) it remembers;
     // put ours back once it has.
     if (unmuting) {
@@ -57,9 +61,39 @@
         if (last.value !== next) return; // scrolled again meanwhile
         video.volume = next;
         save(next);
+        tellKick(player, video, next);
       }, 80);
     }
     showOverlay(player, next);
+  }
+
+  // Newer Kick players keep the volume in their own state, which only their
+  // slider changes; a press on the slider at the new spot sets it. The
+  // slider is only there while the player's controls are, and a mouse move
+  // over the video brings those back.
+  function tellKick(player, video, value) {
+    const thumb = player.querySelector(SLIDER);
+    if (!thumb) {
+      const r = video.getBoundingClientRect();
+      video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+      setTimeout(() => {
+        if (last.value !== value) return; // scrolled again meanwhile
+        const later = player.querySelector(SLIDER);
+        if (later) pressSlider(later, value);
+      }, 120);
+      return;
+    }
+    pressSlider(thumb, value);
+  }
+
+  function pressSlider(thumb, value) {
+    const root = thumb.parentElement?.closest('[dir][data-orientation]:not([role])');
+    const r = root?.getBoundingClientRect();
+    if (!r?.width) return;
+    const x = root.getAttribute('dir') === 'rtl' ? r.right - r.width * value : r.left + r.width * value;
+    const at = { clientX: x, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0 };
+    root.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }));
+    root.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
   }
 
   // Kick's own slider remembers the volume in this cookie; keep it in step.

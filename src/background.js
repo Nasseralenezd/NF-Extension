@@ -149,6 +149,7 @@ function shapeKick(c) {
     avatar: c.user?.profile_pic || '',
     live: !!stream?.is_live,
     viewers: stream?.viewer_count ?? 0,
+    hideViewers: stream?.show_view_count === false, // the streamer hides the count on Kick
     title: stream?.session_title ?? '',
     game: stream?.categories?.[0]?.name ?? '',
   };
@@ -157,7 +158,9 @@ function shapeKick(c) {
 async function kickChannel(slug, force) {
   const hit = kickCache.get(slug);
   if (!force && hit && Date.now() - hit.at < KICK_TTL_MS) return hit.channel;
-  const res = await fetch(`${KICK}/api/v2/channels/${encodeURIComponent(slug)}`, { headers: { Accept: 'application/json' } });
+  // /info is the channel without its chatroom and the like, and with whether
+  // the streamer shows the viewer count.
+  const res = await fetch(`${KICK}/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' } });
   if (res.status === 404) {
     kickCache.set(slug, { at: Date.now(), channel: null });
     return null;
