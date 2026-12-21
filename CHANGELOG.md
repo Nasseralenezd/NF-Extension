@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.10.2 — 2026-12-21
+
+Fixes for kick.com's new design.
+
+- **Keep high quality works again.** Kick's new player hides its controls while the pointer rests and moved the qualities into a Quality submenu, so streams stayed on Auto. It now finds them there, still skips qualities that need a Kick login, and:
+  - a quality you pick yourself now also sticks when you switch to the channel's About, Videos or Clips tab;
+  - it waits while you type in chat, so the hidden menu never takes your keys;
+  - if you click Settings while it is picking, the menu is simply yours;
+  - Space and the player's keys keep working afterwards (focus no longer stays on Kick's Settings button).
+- **Auto refresh** reloads again when the stream drops. Kick's new player pauses the video and shows "Connection lost" when that happens, which Auto refresh took for a pause of yours.
+- **Shortcuts**: Kick's new player turns captions on and off with P. P stays picture-in-picture and no longer flips captions too; captions are still on Kick's CC button.
+- **Scroll volume**: Kick's volume slider follows again, so muting and unmuting comes back to your volume and it sticks after a reload.
+- **Auto theater mode** switches on right away, instead of waiting for Kick to show its controls.
+- The camera and audio compressor buttons in Kick's player look like Kick's new buttons again.
+- **Cleaner chat** hides gifted subs and the new Level badges too.
+- **Stream preview** on kick.com hides Kick's new hover card while the preview is open, instead of showing both.
+- **Favorites on kick.com**: each favorite shows its own viewer count (they all said LIVE when the row they were copied from did), and Kick's hover card opens next to the row you point at.
+- Kick channels whose streamer hides the viewer count show "Live" instead of the number, in Twitch's sidebar and on kick.com.
+
 ## 1.10.1 — 2026-11-30
 
 - **DVR preview now works on live channels.** Twitch makes its own preview pictures only after a broadcast ends, so 1.10.0 showed just the time outside what you had watched in that tab. Now the picture is the first frame of that 10-second piece of the broadcast's recording, read from Twitch's video servers (only the start of the piece) and decoded in your browser, for both kinds of recording Twitch keeps (MPEG-TS and fragmented MP4). While a picture loads, the last one shows dimmed. See PRIVACY.md.

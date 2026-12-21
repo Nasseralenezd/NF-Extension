@@ -36,7 +36,7 @@
     const shown = (el) => el.offsetParent !== null;
     const find = (root) => [...root.querySelectorAll(HEADER_BUTTONS)].filter((b) => shown(b) && !b.closest('#sidebar-wrapper, [data-radix-popper-content-wrapper]'));
     // Look around the channel's name first.
-    let header = [...document.querySelectorAll('#channel-username')].find(shown)?.parentElement;
+    let header = [...document.querySelectorAll('[data-testid="channel-username"], #channel-username')].find(shown)?.parentElement;
     while (header && header !== document.body && !find(header).length) header = header.parentElement;
     const buttons = find(header && header !== document.body ? header : document);
     if (!buttons.length) return null;

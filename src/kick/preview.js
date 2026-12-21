@@ -21,7 +21,7 @@
   async function channel(slug) {
     const hit = cache.get(slug);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.info;
-    const res = await fetch(`/api/v2/channels/${encodeURIComponent(slug)}`, { headers: { Accept: 'application/json' } });
+    const res = await fetch(`/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error(`Kick answered ${res.status}`);
     const c = await res.json();
     const stream = c.livestream;
@@ -31,6 +31,7 @@
           name: c.user?.username || slug,
           game: stream.categories?.[0]?.name || '',
           title: stream.session_title || '',
+          count: stream.show_view_count === false ? null : stream.viewer_count ?? null, // null: the streamer hides it
         }
       : null;
     cache.set(slug, { at: Date.now(), info });
@@ -45,7 +46,16 @@
       if (!slug) return null;
       // Name and category show while the sidebar is open; the rest comes from Kick.
       const [name = '', game = ''] = [...link.querySelectorAll('span.truncate')].map((span) => span.textContent.trim());
-      return { kick: true, thumb: null, name, game, viewers: link.querySelector('span[title]')?.textContent.trim() || '', title: '', more: () => channel(slug) };
+      // Kick's own rows show the count unless the streamer hides it; on our
+      // Favorites rows it comes from Kick with the rest.
+      const favorite = link.dataset.testid === 'nftw-kick-favorite';
+      const more = async () => {
+        const info = await channel(slug);
+        if (!info) return info;
+        const { count, ...rest } = info;
+        return favorite && typeof count === 'number' ? { ...rest, viewers: count } : rest;
+      };
+      return { kick: true, thumb: null, name, game, viewers: link.querySelector('span[title]')?.textContent.trim() || '', title: '', more };
     },
   });
 

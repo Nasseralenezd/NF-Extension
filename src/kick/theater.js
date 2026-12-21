@@ -7,10 +7,12 @@
   const store = globalThis.NFTwitchStorage;
   const kick = globalThis.NFTwitchKickPlayer;
   const CHECK_MS = 1000;
+  const MAX_WAKES = 10; // mouse moves per channel to bring up Kick's hidden controls
 
   let settings = await store.getSettings();
   let timer = 0;
   let handled = null; // channel we already took care of
+  let wakes = { channel: null, count: 0 };
 
   // Kick marks its layout with data-theatre="true" while theater mode is on.
   const inTheater = () => [...document.querySelectorAll('[data-theatre]')].some((el) => el.dataset.theatre === 'true' && el.getClientRects().length);
@@ -24,9 +26,21 @@
       return;
     }
     if (handled === channel) return;
+    const video = kick.video();
+    if (!video) return; // player still loading, or the channel is offline
+    if (inTheater()) {
+      handled = channel;
+      return;
+    }
     const button = kick.button('video-player-theatre-mode');
-    if (!button || !kick.video()) return; // player still loading, or the channel is offline
-    if (!inTheater()) button.click();
+    if (!button) {
+      // Kick hides its controls while the pointer rests; bring them up, and
+      // the button is there on the next check.
+      if (wakes.channel !== channel) wakes = { channel, count: 0 };
+      if (wakes.count++ < MAX_WAKES) kick.wake(video);
+      return;
+    }
+    button.click();
     handled = channel;
   }
 

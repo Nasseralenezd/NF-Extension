@@ -1,5 +1,7 @@
-/* Stream preview: Kick's own small sidebar tooltip stays hidden while the preview is open. */
-html.nftw-previewing [data-radix-popper-content-wrapper]:has([role='tooltip']) {
+/* Stream preview: Kick's own sidebar card (a small tooltip in older versions, a
+   hover card with a thumbnail in newer ones) stays hidden while the preview is open. */
+html.nftw-previewing [data-radix-popper-content-wrapper]:has([role='tooltip']),
+html.nftw-previewing [data-scope='hover-card'][data-part='positioner'] {
   display: none !important;
 }
 
@@ -91,6 +93,9 @@ html.nftw-kick-quality-busy [role='menu'] {
 
 .nftw-kick-btn[aria-pressed='true'] {
   color: #53fc18 !important;
+  /* "on" is the green icon, not Kick's pressed ring and fill */
+  box-shadow: none !important;
+  --_button-selected-layer: transparent !important;
 }
 
 /* Screenshot (shortcuts.js): a short white flash over the video. */
@@ -116,11 +121,15 @@ html.nftw-kick-quality-busy [role='menu'] {
    is a list that places each line itself, so a hidden line takes no room and the
    lines below move up. Bots are accounts with Kick's own bot badge, or one of the
    well-known chat bots by name. */
-html.nftw-kick-chat-nobadges #chatroom-messages div:has(> [data-testid^='identity-badge-']) {
+html.nftw-kick-chat-nobadges #chatroom-messages div:has(> [data-testid^='identity-badge-']),
+html.nftw-kick-chat-nobadges #chatroom-messages div:has(> div > div > svg[data-ds-icon^='Level']) {
   display: none !important;
 }
 
-html.nftw-kick-chat-nosubs #chatroom-messages [data-index]:has(div.px-px > div.border-l-4.rounded-r) {
+/* Subscriptions, and gifted subs, which Kick's newer chat draws in their own
+   "gift tone" color. */
+html.nftw-kick-chat-nosubs #chatroom-messages [data-index]:has(div.px-px > div.border-l-4.rounded-r),
+html.nftw-kick-chat-nosubs #chatroom-messages [data-index]:has([class*='gift-tone']) {
   display: none !important;
 }
 

@@ -68,7 +68,7 @@
       return;
     }
     // Rebuilt when the favorites change or Kick redraws its rows (open or folded sidebar).
-    const next = JSON.stringify([template.className, template.childElementCount, live.map((c) => [c.login, c.avatar, c.displayName, c.game, c.viewers])]);
+    const next = JSON.stringify([template.className, template.childElementCount, live.map((c) => [c.login, c.avatar, c.displayName, c.game, c.viewers, c.hideViewers])]);
     if (!ours || next !== signature) {
       ours?.remove();
       shell.before(build(shell, template));
@@ -96,8 +96,10 @@
     const link = wrapper.matches('a') ? wrapper : wrapper.querySelector('a');
     link.href = `/${channel.login}`;
     link.setAttribute('data-testid', 'nftw-kick-favorite');
-    link.removeAttribute('data-state');
-    link.removeAttribute('aria-describedby');
+    // Kick's row is a hover-card trigger in newer versions, found by its id;
+    // copies with the same id would pull Kick's card to the wrong row.
+    for (const name of ['id', 'data-scope', 'data-part', 'data-ownedby', 'data-value', 'aria-expanded', 'data-slot', 'dir', 'data-state', 'aria-describedby']) link.removeAttribute(name);
+    wrapper.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     const img = link.querySelector('img');
     if (img) {
       img.src = channel.avatar || img.src;
@@ -107,10 +109,24 @@
     const [name, game] = link.querySelectorAll('span.truncate');
     if (name) name.textContent = channel.displayName;
     if (game) game.textContent = channel.game;
-    const viewers = link.querySelector('span[title]');
-    if (viewers) {
-      viewers.title = String(channel.viewers);
-      viewers.textContent = formatViewers(channel.viewers);
+    // The count: <span title="1234">1.2K</span>, or just "LIVE" on rows whose
+    // streamer hides it; the row copied may be either, whatever this channel shows.
+    const count = link.querySelector('span.tabular-nums');
+    if (count) {
+      if (channel.hideViewers) count.textContent = 'LIVE';
+      else {
+        const number = document.createElement('span');
+        number.dir = 'auto';
+        number.title = String(channel.viewers);
+        number.textContent = formatViewers(channel.viewers);
+        count.replaceChildren(number);
+      }
+    } else {
+      const viewers = link.querySelector('span[title]');
+      if (viewers) {
+        viewers.title = String(channel.viewers);
+        viewers.textContent = formatViewers(channel.viewers);
+      }
     }
     link.addEventListener('click', (event) => openChannel(event, channel.login));
     return wrapper;
