@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.4 — 2026-12-24
+
+- **Kick channels you pinned** show up in Twitch's sidebar soon after they go live, and leave when they go offline. Kick lets browsers reuse its answer about a channel for 4 hours, so a pinned channel could look offline (or live) long after that changed. The extension now asks for a fresh answer each time. The same goes for **Favorites** and **Stream preview** on kick.com.
+- A Kick channel that is both pinned and followed shows when either list says it's live. Before, an outdated "offline" for the pinned one hid it.
+
 ## 1.10.3 — 2026-12-23
 
 - **Kick channels** in Twitch's sidebar no longer miss people who are live:

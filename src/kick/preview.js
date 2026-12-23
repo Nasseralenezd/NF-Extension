@@ -21,7 +21,7 @@
   async function channel(slug) {
     const hit = cache.get(slug);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.info;
-    const res = await fetch(`/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' } });
+    const res = await fetch(`/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!res.ok) throw new Error(`Kick answered ${res.status}`);
     const c = await res.json();
     const stream = c.livestream;

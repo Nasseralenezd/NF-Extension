@@ -45,7 +45,9 @@
         if (known[slug]) channels.set(slug, { ...known[slug], order });
       });
       followed.forEach((c, i) => {
-        if (!channels.has(c.login)) channels.set(c.login, { ...c, order: manual.length + i });
+        // On both lists: whichever says live counts, as the two can be a moment apart.
+        const listed = channels.get(c.login);
+        if (!listed?.live) channels.set(c.login, { ...c, order: listed?.order ?? manual.length + i });
       });
       next = [...channels.values()].filter((c) => c.live);
       if (settings.pinnedSort === 'manual') next.sort((a, b) => a.order - b.order);

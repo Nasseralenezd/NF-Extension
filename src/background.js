@@ -159,8 +159,9 @@ async function kickChannel(slug, force) {
   const hit = kickCache.get(slug);
   if (!force && hit && Date.now() - hit.at < KICK_TTL_MS) return hit.channel;
   // /info is the channel without its chatroom and the like, and with whether
-  // the streamer shows the viewer count.
-  const res = await fetch(`${KICK}/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' } });
+  // the streamer shows the viewer count. Kick lets browsers reuse this answer
+  // for 4 hours; no-store asks again, or someone who just went live looks offline.
+  const res = await fetch(`${KICK}/api/v2/channels/${encodeURIComponent(slug)}/info`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
   if (res.status === 404) {
     kickCache.set(slug, { at: Date.now(), channel: null });
     return null;
@@ -263,6 +264,7 @@ async function fetchKickFollowed() {
     const res = await fetch(KICK + path, {
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       credentials: 'omit',
+      cache: 'no-store',
     });
     if (!res.ok) throw Object.assign(new Error(`Kick answered ${res.status}`), { status: res.status });
     return res.json();
