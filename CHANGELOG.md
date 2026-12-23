@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.3 — 2026-12-23
+
+- **Kick channels** in Twitch's sidebar no longer miss people who are live:
+  - Channels you follow on Kick were read from Kick's sidebar list only up to the first offline one, so live channels after it didn't show. The extension now also asks for the list of live follows that Kick's own Following page uses, and reads further down the sidebar list.
+  - When Kick doesn't answer for a moment, the channels that were showing stay instead of disappearing until the next check. The same goes for **Favorites on kick.com**.
+
 ## 1.10.2 — 2026-12-21
 
 Fixes for kick.com's new design.

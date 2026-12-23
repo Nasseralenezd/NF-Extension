@@ -134,7 +134,7 @@ async function twitchFollowed() {
 const KICK = 'https://kick.com';
 const KICK_TTL_MS = 60_000;
 const KICK_FOLLOWED_TTL_MS = 120_000; // the follow list takes several requests, so ask less often
-const KICK_FOLLOWED_MAX_PAGES = 40; // 5 channels per page: up to 200 live follows
+const KICK_FOLLOWED_MAX_PAGES = 40; // of the sidebar list, 5 channels per page
 const KICK_PARALLEL = 4;
 
 const kickCache = new Map(); // slug -> { at, channel }, channel null when it doesn't exist
@@ -206,10 +206,51 @@ function shapeFollowed(item) {
   };
 }
 
+// One entry of Kick's list of live follows: { session_title, viewer_count,
+// show_view_count, categories, channel: { id, slug, user } }.
+function shapeFollowedStream(item) {
+  const channel = item?.channel;
+  if (!channel?.slug) return null;
+  return {
+    login: channel.slug.toLowerCase(),
+    channelId: channel.id ?? null,
+    displayName: channel.user?.username || channel.slug,
+    avatar: channel.user?.profilepic || channel.user?.profile_pic || '',
+    live: true,
+    viewers: item.viewer_count ?? 0,
+    hideViewers: item.show_view_count === false, // the streamer hides the count on Kick
+    title: item.session_title ?? '',
+    game: item.categories?.[0]?.name ?? '',
+  };
+}
+
+// Kick's list of live follows, in one go (its Following page uses this).
+async function kickFollowedStreams(get) {
+  const list = await get('/api/v1/user/livestreams');
+  if (!Array.isArray(list)) throw new Error('Kick sent no list of live follows');
+  return list.map(shapeFollowedStream).filter(Boolean);
+}
+
+// The list behind kick.com's sidebar: a few channels per page, live and
+// offline ones, live ones mostly first. An offline channel can come before
+// live ones, so paging stops at the first page without anyone live.
+async function kickFollowedSidebar(get) {
+  const live = [];
+  let cursor = 0;
+  for (let page = 0; page < KICK_FOLLOWED_MAX_PAGES; page++) {
+    const { channels, nextCursor } = await get(`/api/v2/channels/followed?cursor=${cursor}`);
+    const found = (channels || []).map(shapeFollowed).filter((c) => c?.live);
+    live.push(...found);
+    if (!found.length || !nextCursor) break;
+    cursor = nextCursor;
+  }
+  return live;
+}
+
 // The channels you follow that are live, using the login kick.com keeps in
-// its session_token cookie. The token is only ever sent to kick.com. Kick
-// sends 5 channels per page with live channels first, so paging stops at the
-// first offline one.
+// its session_token cookie. The token is only ever sent to kick.com. Both of
+// Kick's lists are asked, so a channel missing from one, or one of them not
+// answering, doesn't hide anyone who is live.
 async function fetchKickFollowed() {
   let token = null;
   try {
@@ -218,22 +259,23 @@ async function fetchKickFollowed() {
   } catch {}
   if (!token) return { loggedIn: false, channels: [] };
 
-  const live = [];
-  let cursor = 0;
-  for (let page = 0; page < KICK_FOLLOWED_MAX_PAGES; page++) {
-    const res = await fetch(`${KICK}/api/v2/channels/followed?cursor=${cursor}`, {
+  const get = async (path) => {
+    const res = await fetch(KICK + path, {
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       credentials: 'omit',
     });
-    if (res.status === 401) return { loggedIn: false, channels: [] };
-    if (!res.ok) throw new Error(`Kick answered ${res.status}`);
-    const { channels = [], nextCursor } = await res.json();
-    const shaped = channels.map(shapeFollowed).filter(Boolean);
-    live.push(...shaped.filter((c) => c.live));
-    if (shaped.some((c) => !c.live) || nextCursor == null || !channels.length) break;
-    cursor = nextCursor;
+    if (!res.ok) throw Object.assign(new Error(`Kick answered ${res.status}`), { status: res.status });
+    return res.json();
+  };
+  const answers = await Promise.allSettled([kickFollowedSidebar(get), kickFollowedStreams(get)]);
+  const lists = answers.filter((a) => a.status === 'fulfilled').map((a) => a.value);
+  if (!lists.length) {
+    if (answers.some((a) => a.reason?.status === 401)) return { loggedIn: false, channels: [] };
+    throw answers[0].reason;
   }
-  return { loggedIn: true, channels: live };
+  const live = new Map();
+  for (const channel of lists.flat()) live.set(channel.login, { ...live.get(channel.login), ...channel });
+  return { loggedIn: true, channels: [...live.values()] };
 }
 
 async function kickFollowed(force) {

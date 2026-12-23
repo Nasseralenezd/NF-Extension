@@ -16,6 +16,7 @@
 
   let settings = await store.getSettings();
   let live = []; // live favorites, in display order
+  let known = {}; // slug -> what Kick last said about it
   let timer = 0;
   let refreshTimer = 0;
   let signature = '';
@@ -46,7 +47,9 @@
         res = await chrome.runtime.sendMessage({ type: 'kick', slugs });
       } catch {}
       if (!res?.ok) return; // Kick unreachable: keep what we had
-      next = slugs.map((slug, order) => res.channels[slug] && { ...res.channels[slug], order }).filter((c) => c?.live);
+      // A channel Kick couldn't be asked about this time stays as it was.
+      known = Object.fromEntries(slugs.map((slug) => [slug, slug in res.channels ? res.channels[slug] : known[slug]]));
+      next = slugs.map((slug, order) => known[slug] && { ...known[slug], order }).filter((c) => c?.live);
       if (settings.pinnedSort === 'manual') next.sort((a, b) => a.order - b.order);
       else next.sort((a, b) => b.viewers - a.viewers);
     }

@@ -12,6 +12,8 @@
   let active = false;
   let settings = null;
   let live = [];
+  let known = {}; // slug -> what Kick last said about a channel on your list
+  let followed = []; // your live follows, as Kick last listed them
   let signature = '';
   let stopWatching = null;
   let refreshTimer = 0;
@@ -32,11 +34,17 @@
       const res = await chrome.runtime.sendMessage({ type: 'kick', slugs: manual, followed: !!settings.kickFollowed, force });
       if (!res?.ok) return; // Kick unreachable: keep showing what we had
 
+      // What Kick couldn't be asked about this time (it limits requests now
+      // and then) stays as it was, instead of looking offline.
+      known = Object.fromEntries(manual.map((slug) => [slug, slug in res.channels ? res.channels[slug] : known[slug]]));
+      if (!res.followed) followed = [];
+      else if (res.followed.loggedIn !== null) followed = res.followed.channels;
+
       const channels = new Map();
       manual.forEach((slug, order) => {
-        if (res.channels[slug]) channels.set(slug, { ...res.channels[slug], order });
+        if (known[slug]) channels.set(slug, { ...known[slug], order });
       });
-      (res.followed?.channels || []).forEach((c, i) => {
+      followed.forEach((c, i) => {
         if (!channels.has(c.login)) channels.set(c.login, { ...c, order: manual.length + i });
       });
       next = [...channels.values()].filter((c) => c.live);
@@ -161,6 +169,8 @@
       document.removeEventListener('visibilitychange', onVisible);
       document.getElementById(SECTION_ID)?.remove();
       live = [];
+      known = {};
+      followed = [];
       signature = '';
     },
   });
