@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — 2026-12-31
 
 - **Update notice:** the extension checks GitHub twice a day for a new version. When there is one, its icon shows NEW and the popup has a Download button. After you replace the files, **Reload** in the popup switches to the new version without restarting the browser.
 - **Log in with Twitch** (optional, in the popup): saves your settings and your Twitch, Kick and YouTube lists online, so they come back in any browser you log in to. Changes in one browser reach the others. The first time you log in, your lists are combined, so nothing is lost. You can log out or delete your online data at any time. Without a login, the extension works as before.
