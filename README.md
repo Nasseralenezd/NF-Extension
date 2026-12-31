@@ -137,7 +137,8 @@ Features with sub-options have them all switched on, so a feature does something
 - **Reorder** by dragging, or with <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on a row's handle. Remove with one click, with Undo.
 - **Import / export** your Twitch, Kick or YouTube list as a JSON file (see [Import format](#import-format)).
 - **From Followed** (Twitch, with **Import from Followed** on): tick channels you follow on Twitch and pin them all at once.
-- Favorites and settings sync across browsers signed in to the same account (up to about 600 channels per list).
+- **Log in with Twitch** (optional) saves your settings and all three lists online and keeps them the same in every browser you log in to (up to about 600 channels per list). Log out or delete the online copy under **Manage**.
+- Without it, your browser's own sync can carry them between browsers signed in to the same browser account.
 
 ## Keyboard shortcuts
 
@@ -195,8 +196,9 @@ When you already have favorites, you choose whether to add the new ones or repla
 
 ## Privacy
 
-NF Extension has no account, no analytics and no tracking.
+NF Extension has no analytics and no tracking, and works without an account.
 
+- If you choose to **log in with Twitch**, your settings and channel lists are saved under your Twitch user id on the NF Extension sync server, run by the author on Cloudflare. It never sees your Twitch password and doesn't keep Twitch's login token. **Delete my cloud data** in the popup removes it all.
 - To show live status, viewer count, game and avatar, the extension sends the **names of your favorite channels** to Twitch (`gql.twitch.tv`, no cookies or sign-in), the names on your Kick list to Kick (`kick.com`), and the channels on your YouTube list to YouTube (`youtube.com`, without your YouTube cookies).
 - To include the channels you follow on Kick, it reads Kick's `session_token` login cookie in your browser and sends it **only to kick.com**, to request your followed channels. You can turn this off in the popup.
 - **Import from Followed** reads Twitch's `auth-token` login cookie only when you open its picker, and sends it **only to Twitch** (`gql.twitch.tv`) to get the list of channels you follow.
@@ -235,6 +237,7 @@ icons/                      Extension icons (16, 48, 128 px)
 src/
   background.js             Service worker: Twitch, Kick and YouTube live-status lookups with a short cache
   update.js                 Checks GitHub for a newer version
+  sync.js                   Log in with Twitch, and keeping settings and favorites equal to the sync server
   shared/
     features.js             Feature registry: names, groups, defaults, options
     storage.js              Settings and favorites storage, import parser
@@ -254,6 +257,8 @@ src/
   twitter/                  X: Dim mode, promoted posts, sidebar clutter
   popup/                    Toolbar popup: a tab per site, with Favorites and Features views
 ```
+
+The sync server for Log in with Twitch is in [`server/`](server/), with its own [setup guide](server/README.md). It isn't part of the extension's zip.
 
 ### Adding a feature
 

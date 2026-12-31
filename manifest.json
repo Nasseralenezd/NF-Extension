@@ -24,6 +24,8 @@
   "permissions": [
     "storage",
     "cookies",
+    "identity",
+    "alarms",
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [

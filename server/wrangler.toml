@@ -1,0 +1,21 @@
+name = "nf-extension-sync"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# The Client ID of your app on dev.twitch.tv (client type: Public). It isn't secret.
+[vars]
+TWITCH_CLIENT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nf-extension-sync"
+database_id = ""
+
+# At most 60 requests a minute per address.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1101"
+
+[ratelimits.simple]
+limit = 60
+period = 60

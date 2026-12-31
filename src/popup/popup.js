@@ -802,6 +802,78 @@
     $('#soon-list').replaceChildren(...FEATURES.filter((f) => f.platform === platform && f.status === 'soon').map(soonItem));
   }
 
+  /* ---------- account (Log in with Twitch) ---------- */
+
+  // The login itself runs in the service worker (src/sync.js), because this
+  // popup closes as soon as Twitch's login window opens.
+  let account = { available: false };
+  let accountBusy = '';
+
+  function renderAccount() {
+    $('#account').hidden = !account.available;
+    if (!account.available) return;
+    const { login, at, error } = account;
+    $('#account-title').textContent = login ? `Logged in as ${login}` : 'Cloud save';
+    const status = $('#account-status');
+    status.classList.toggle('is-error', !accountBusy && !!error);
+    status.textContent =
+      accountBusy ||
+      error ||
+      (!login ? 'Same favorites and settings in every browser.' : at ? `Saved ${ago(at)}` : 'Not saved yet');
+    $('#account-login').hidden = !!login;
+    $('#account-more').hidden = !login;
+    if (!login) toggleAccountActions(false);
+    for (const button of document.querySelectorAll('#account button')) button.disabled = !!accountBusy;
+  }
+
+  function ago(at) {
+    const minutes = Math.floor((Date.now() - at) / 60_000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    return new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function toggleAccountActions(open) {
+    $('#account-more').setAttribute('aria-expanded', String(open));
+    $('#account-actions').hidden = !open;
+    $('#account-confirm').hidden = true;
+  }
+
+  async function accountAction(action, busy) {
+    accountBusy = busy;
+    renderAccount();
+    let failed = null;
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'account', action });
+      if (res?.ok) account = res;
+      else failed = res?.error || 'Something went wrong. Try again.';
+    } catch (err) {
+      failed = err.message;
+    }
+    accountBusy = '';
+    if (failed) account = { ...account, error: failed };
+    renderAccount();
+  }
+
+  function setupAccount() {
+    $('#account-login').addEventListener('click', () => accountAction('login', 'Waiting for Twitch…'));
+    $('#account-more').addEventListener('click', () => toggleAccountActions($('#account-actions').hidden));
+    $('#account-sync').addEventListener('click', () => accountAction('sync', 'Saving…'));
+    $('#account-logout').addEventListener('click', () => accountAction('logout', 'Logging out…'));
+    $('#account-delete').addEventListener('click', () => {
+      $('#account-actions').hidden = true;
+      $('#account-confirm').hidden = false;
+      $('#account-delete-no').focus();
+    });
+    $('#account-delete-no').addEventListener('click', () => toggleAccountActions(true));
+    $('#account-delete-yes').addEventListener('click', () => accountAction('delete', 'Deleting…'));
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && !accountBusy && (changes.account || changes.cloudStatus)) accountAction('status', '');
+    });
+    // Show what's known first, then get changes made in other browsers.
+    accountAction('status', '').then(() => account.login && accountAction('sync', 'Checking for changes…'));
+  }
+
   /* ---------- update notice ---------- */
 
   async function showUpdate() {
@@ -831,6 +903,7 @@
   setupFollowed();
   setupDrag();
   showUpdate();
+  setupAccount();
 
   [state.twitch.list, state.kick.list, state.youtube.list] = await Promise.all([store.getFavorites('twitch'), store.getFavorites('kick'), store.getFavorites('youtube')]);
   const saved = recall('nftw-platform');
@@ -846,6 +919,8 @@
     if (change.settings) {
       settings = await store.getSettings();
       renderFollowedButton();
+      // Changed from elsewhere (another browser, say), not by a switch you're using here.
+      if (!$('#feature-list').contains(document.activeElement)) renderFeatures();
       if (platform === 'kick') refreshKickFollowed();
       if (platform === 'youtube') refreshYoutubeSubscriptions();
     }

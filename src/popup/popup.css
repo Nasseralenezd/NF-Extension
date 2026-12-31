@@ -149,6 +149,67 @@ button {
   font-size: 12px;
 }
 
+/* ---------- Account (Log in with Twitch) ---------- */
+
+.account {
+  margin: 0 16px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.account[hidden],
+.account [hidden] {
+  display: none;
+}
+
+.account p {
+  margin: 0;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-status.is-error,
+.account .is-danger {
+  color: var(--error);
+}
+
+.account-actions {
+  display: flex;
+  margin: 8px -8px -4px;
+}
+
+.account-confirm {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.account-confirm p {
+  margin-bottom: 8px;
+}
+
 /* ---------- Site tabs ---------- */
 
 .tabs {

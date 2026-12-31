@@ -27,6 +27,28 @@
       <p id="update-text" class="update-text"></p>
     </section>
 
+    <!-- Log in with Twitch; stays hidden when no sync server is set in src/sync.js. -->
+    <section id="account" class="account" aria-label="Account" hidden>
+      <div class="account-row">
+        <div class="account-text">
+          <p id="account-title" class="account-title"></p>
+          <p id="account-status" class="account-status" role="status" aria-live="polite"></p>
+        </div>
+        <button id="account-login" class="btn-primary" type="button">Log in with Twitch</button>
+        <button id="account-more" class="btn-secondary" type="button" aria-expanded="false" aria-controls="account-actions">Manage</button>
+      </div>
+      <div id="account-actions" class="account-actions" hidden>
+        <button id="account-sync" class="btn-ghost" type="button">Sync now</button>
+        <button id="account-logout" class="btn-ghost" type="button">Log out</button>
+        <button id="account-delete" class="btn-ghost is-danger" type="button">Delete my cloud data</button>
+      </div>
+      <div id="account-confirm" class="account-confirm" hidden>
+        <p>Delete everything saved online and log out all your browsers? Your list and settings in this browser stay.</p>
+        <button id="account-delete-yes" class="btn-secondary is-danger" type="button">Delete</button>
+        <button id="account-delete-no" class="btn-ghost" type="button">Cancel</button>
+      </div>
+    </section>
+
     <!-- One tab per site; the tabs themselves are built from PLATFORMS in features.js. -->
     <nav id="platform-tabs" class="tabs platform-tabs" role="tablist" aria-label="Sites"></nav>
 

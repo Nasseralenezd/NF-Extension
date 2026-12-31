@@ -5,9 +5,10 @@
  * Uses Twitch's public GraphQL endpoint with the web site's own Client-Id,
  * the same approach BetterTTV, FrankerFaceZ and 7TV use. No sign-in needed.
  *
- * The check for new versions lives in update.js.
+ * The check for new versions lives in update.js, Log in with Twitch and cloud
+ * saving in sync.js.
  */
-importScripts('update.js');
+importScripts('shared/features.js', 'shared/storage.js', 'sync.js', 'update.js');
 
 const GQL_URL = 'https://gql.twitch.tv/gql';
 const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
@@ -559,7 +560,7 @@ async function youtubeLookup({ channels = [], subscriptions = false, force = fal
   return { channels: Object.fromEntries(found), subscriptions: subscribed };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const reply = (promise) => {
     promise.then(
       (result) => sendResponse({ ok: true, ...result }),
@@ -572,4 +573,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === 'kick') return reply(kickLookup(message));
   if (message?.type === 'youtube') return reply(youtubeLookup(message));
   if (message?.type === 'update') return reply(NFUpdate.status());
+  // Only from the extension's own pages (the popup), not from scripts on web pages.
+  if (message?.type === 'account' && sender.url?.startsWith(chrome.runtime.getURL(''))) return reply(NFSync.handle(message.action));
 });

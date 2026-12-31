@@ -2,11 +2,11 @@
 
 _Last updated: December 31, 2026_
 
-NF Extension is a browser extension that adds features to twitch.tv, kick.com, youtube.com and x.com. This policy explains what data it handles. In short: it collects nothing about you, and it sends nothing to its author.
+NF Extension is a browser extension that adds features to twitch.tv, kick.com, youtube.com and x.com. This policy explains what data it handles. In short: there is no tracking, and nothing is sent to its author unless you choose to log in with Twitch to save your settings and favorites online.
 
 ## What the extension stores
 
-All of this stays in your browser:
+All of this stays in your browser, unless you [log in with Twitch](#log-in-with-twitch-optional):
 
 - **Your favorites lists**: the Twitch, Kick and YouTube channels you add.
 - **Your settings**: which features are on and their options.
@@ -20,6 +20,19 @@ The extension also keeps:
 - For the channels on your YouTube list: each channel's name, avatar link and channel id, in `chrome.storage.local`, refreshed once a week.
 - The result of the last check for a new version, in `chrome.storage.local`.
 - The popup's last-opened site tab and view, in the popup's local storage.
+- Only while you're logged in with Twitch: your Twitch name and user id, a session key for the sync server, and a copy of what was last saved there, in `chrome.storage.local`.
+
+## Log in with Twitch (optional)
+
+Logging in saves your settings and favorites online, so other browsers you log in to get them too. Nothing in this section happens unless you click **Log in with Twitch**.
+
+- **What is saved:** your Twitch user id, your extension settings (including chat filter words, if you set any) and your Twitch, Kick and YouTube lists. To keep you logged in, the server also stores a scrambled (hashed) copy of each browser's session key and when it expires.
+- **Where:** on the NF Extension sync server, run by the extension's author on [Cloudflare](https://www.cloudflare.com/privacypolicy/). The author can technically access what is saved there. It is not sold, shared or used for anything but syncing.
+- **Your Twitch login:** you log in on Twitch's own page, so the extension and the server never see your password. The login asks for no permissions on your Twitch account. The server uses Twitch's one-time answer to learn your user id and name, then cancels the token Twitch gave it. The token is not stored.
+- **Your IP address** reaches the server and Cloudflare, as with any website. The server uses it only to limit how many requests one address can make, and doesn't save it.
+- **When:** after you change a setting or favorite, when you open the popup, when the browser starts, and every 30 minutes.
+- **How long:** your data is kept until you delete it. A login ends after 180 days without use.
+- **Deleting it:** **Manage → Delete my cloud data** in the popup deletes everything saved for you right away and logs out all your browsers. Database backups kept by Cloudflare can hold it for up to 30 days more. Logging out, or removing the extension, does not delete the online copy.
 
 ## What the extension sends, and to whom
 
@@ -47,8 +60,8 @@ The features on kick.com, YouTube and X make no network requests of their own. T
 ## What the extension does not do
 
 - No analytics, telemetry, tracking or advertising.
-- No data is sent to the author, or to any third party other than Twitch, Kick, YouTube and GitHub, as described above.
-- It does not read, store or send your messages, account details or browsing history on Twitch, Kick, YouTube or X.
+- No data is sent to any third party other than Twitch, Kick, YouTube and GitHub, as described above, and none to the author unless you log in with Twitch (then it is kept on Cloudflare).
+- It does not read, store or send your messages or browsing history on Twitch, Kick, YouTube or X, or your account details there, other than your Twitch user id and name if you log in with Twitch.
 - Screenshots and exported favorites files are saved only to your own computer.
 - Audio compressor and Volume boost change the sound only inside your browser. Chat filter words and the chat width are kept with your settings.
 
@@ -57,6 +70,8 @@ The features on kick.com, YouTube and X make no network requests of their own. T
 | Permission | Purpose |
 |---|---|
 | `storage` | Save your favorites and settings |
+| `identity` | Open Twitch's login window when you click Log in with Twitch |
+| `alarms` | Check for changes from your other browsers every 30 minutes while you're logged in |
 | `cookies` | Read your twitch.tv, kick.com and youtube.com login cookies, only to request the channels you follow on Twitch (Import from Followed) and Kick, and the channels you subscribe to on YouTube |
 | `https://gql.twitch.tv/*` | Look up the live status of your Twitch favorites, and the channels you follow for Import from Followed |
 | `https://www.twitch.tv/*` | Read your Twitch login cookie, only for Import from Followed |
@@ -73,7 +88,7 @@ The features on kick.com, YouTube and X make no network requests of their own. T
 
 - Remove favorites or turn features off at any time in the popup. Turning off "Include channels I follow on Kick" stops the extension from reading your Kick login cookie, and turning off "Include channels I subscribe to on YouTube" stops it from reading your YouTube login cookies.
 - Export your favorites to a file from the popup.
-- Uninstalling the extension deletes everything it stored.
+- Uninstalling the extension deletes everything it stored in your browser. If you logged in with Twitch, use **Delete my cloud data** first to delete the online copy too.
 
 ## Changes
 
