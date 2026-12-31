@@ -12,7 +12,7 @@
  */
 (function (root) {
   // The sync server's address, without a slash at the end. Empty hides the login.
-  const SERVER = '';
+  const SERVER = 'https://nf-extension-sync.rieekaan.workers.dev';
 
   const { normalizeLogin } = root.NFTwitchStorage;
   const LISTS = { favorites: 'twitch', kickFavorites: 'kick', youtubeFavorites: 'youtube' };
