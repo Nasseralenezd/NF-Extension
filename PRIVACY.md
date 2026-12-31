@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: October 21, 2026_
+_Last updated: December 31, 2026_
 
 NF Extension is a browser extension that adds features to twitch.tv, kick.com, youtube.com and x.com. This policy explains what data it handles. In short: it collects nothing about you, and it sends nothing to its author.
 
@@ -18,6 +18,7 @@ The extension also keeps:
 - A short-lived cache of looked-up channel information (live status, viewer count, game, avatar link), in `chrome.storage.session`. It is cleared when the browser closes, and entries expire after 10 minutes.
 - Which sidebar sections you folded, in `chrome.storage.local`.
 - For the channels on your YouTube list: each channel's name, avatar link and channel id, in `chrome.storage.local`, refreshed once a week.
+- The result of the last check for a new version, in `chrome.storage.local`.
 - The popup's last-opened site tab and view, in the popup's local storage.
 
 ## What the extension sends, and to whom
@@ -33,6 +34,8 @@ The extension makes these network requests on its own, to learn whether channels
 
 How Twitch, Kick and YouTube handle these requests is covered by [Twitch's Privacy Notice](https://www.twitch.tv/p/legal/privacy-notice/), [Kick's Privacy Policy](https://kick.com/privacy-policy) and [Google's Privacy Policy](https://policies.google.com/privacy).
 
+About twice a day, the extension asks GitHub (`https://api.github.com`) for its own latest version, to tell you about updates. The request contains nothing about you or your favorites; like any website, GitHub sees your IP address. See [GitHub's Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement).
+
 When the extension shows channel avatars, your browser loads those images from Twitch's, Kick's and YouTube's image servers.
 
 With **Stream preview** on, resting the pointer on a live channel in Twitch's sidebar loads that channel's live thumbnail from Twitch's or Kick's image servers, without telling them which page you're on. For a channel in Twitch's own lists, its name also goes to Twitch's GraphQL endpoint (as above) to get the stream title. For a Kick channel that comes from your Kick follows, its name goes to kick.com once to find its thumbnail. On kick.com itself, hovering a channel in Kick's sidebar asks kick.com for that channel's details.
@@ -44,7 +47,7 @@ The features on kick.com, YouTube and X make no network requests of their own. T
 ## What the extension does not do
 
 - No analytics, telemetry, tracking or advertising.
-- No data is sent to the author or any third party other than Twitch, Kick and YouTube, as described above.
+- No data is sent to the author, or to any third party other than Twitch, Kick, YouTube and GitHub, as described above.
 - It does not read, store or send your messages, account details or browsing history on Twitch, Kick, YouTube or X.
 - Screenshots and exported favorites files are saved only to your own computer.
 - Audio compressor and Volume boost change the sound only inside your browser. Chat filter words and the chat width are kept with your settings.

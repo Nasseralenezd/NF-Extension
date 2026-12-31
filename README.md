@@ -171,7 +171,7 @@ Requires a Chromium-based browser, version 111 or newer.
 
 ### Updating
 
-Download the latest release zip and replace your old folder with it (or run `git pull`), click the reload icon on the extension's card in the extensions page, then refresh any open Twitch, Kick, YouTube or X tabs.
+When a new version is out, the extension's icon shows **NEW**. Open the popup, click **Download**, and replace the files in your old folder with the ones from the zip (or run `git pull`). Keep the same folder, so your favorites stay. Open the popup again and click **Reload** (no browser restart needed), then refresh any open Twitch, Kick, YouTube or X tabs.
 
 ## Import format
 
@@ -202,6 +202,7 @@ NF Extension has no account, no analytics and no tracking.
 - **Import from Followed** reads Twitch's `auth-token` login cookie only when you open its picker, and sends it **only to Twitch** (`gql.twitch.tv`) to get the list of channels you follow.
 - To include the channels you subscribe to on YouTube, it uses your YouTube login (YouTube's `SAPISID` login cookies) to ask youtube.com which account and channel you're using there, then makes the same request youtube.com's own sidebar makes to learn which of your subscriptions are live. Your login goes **only to youtube.com**. You can turn this off in the popup.
 - Your favorites and settings are stored in your browser's `chrome.storage.sync`. Looked-up channel data is cached for a few minutes in session storage.
+- Twice a day it asks GitHub (`api.github.com`) for the latest version number. Nothing about you is in that request.
 - Avatars and Stream preview thumbnails load from Twitch's, Kick's and YouTube's image servers. Screenshots and exports are saved only to your computer.
 - The kick.com, YouTube and X features work inside those pages only (layout, colors, volume, quality) and send nothing anywhere else. DVR and Fullscreen chat use Twitch's and Kick's own servers, the same way their sites do.
 
@@ -233,6 +234,7 @@ manifest.json
 icons/                      Extension icons (16, 48, 128 px)
 src/
   background.js             Service worker: Twitch, Kick and YouTube live-status lookups with a short cache
+  update.js                 Checks GitHub for a newer version
   shared/
     features.js             Feature registry: names, groups, defaults, options
     storage.js              Settings and favorites storage, import parser

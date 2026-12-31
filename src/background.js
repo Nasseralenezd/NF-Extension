@@ -4,7 +4,11 @@
  *
  * Uses Twitch's public GraphQL endpoint with the web site's own Client-Id,
  * the same approach BetterTTV, FrankerFaceZ and 7TV use. No sign-in needed.
+ *
+ * The check for new versions lives in update.js.
  */
+importScripts('update.js');
+
 const GQL_URL = 'https://gql.twitch.tv/gql';
 const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 const QUERY = `query NFTwitchUsers($logins: [String!]) {
@@ -567,4 +571,5 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === 'twitchFollowed') return reply(twitchFollowed());
   if (message?.type === 'kick') return reply(kickLookup(message));
   if (message?.type === 'youtube') return reply(youtubeLookup(message));
+  if (message?.type === 'update') return reply(NFUpdate.status());
 });

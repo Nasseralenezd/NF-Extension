@@ -16,6 +16,17 @@
       <span id="version" class="version"></span>
     </header>
 
+    <!-- Shown when a newer version is out (src/update.js). -->
+    <section id="update" class="update" aria-label="Update" hidden>
+      <div class="update-row">
+        <p id="update-title" class="update-title"></p>
+        <button id="update-page" class="btn-ghost" type="button">What's new</button>
+        <button id="update-get" class="btn-primary" type="button">Download</button>
+        <button id="update-reload" class="btn-primary" type="button">Reload</button>
+      </div>
+      <p id="update-text" class="update-text"></p>
+    </section>
+
     <!-- One tab per site; the tabs themselves are built from PLATFORMS in features.js. -->
     <nav id="platform-tabs" class="tabs platform-tabs" role="tablist" aria-label="Sites"></nav>
 

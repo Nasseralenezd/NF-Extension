@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Update notice:** the extension checks GitHub twice a day for a new version. When there is one, its icon shows NEW and the popup has a Download button. After you replace the files, **Reload** in the popup switches to the new version without restarting the browser.
+
 ## 1.10.4 — 2026-12-24
 
 - **Kick channels you pinned** show up in Twitch's sidebar soon after they go live, and leave when they go offline. Kick lets browsers reuse its answer about a channel for 4 hours, so a pinned channel could look offline (or live) long after that changed. The extension now asks for a fresh answer each time. The same goes for **Favorites** and **Stream preview** on kick.com.

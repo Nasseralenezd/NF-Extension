@@ -802,6 +802,26 @@
     $('#soon-list').replaceChildren(...FEATURES.filter((f) => f.platform === platform && f.status === 'soon').map(soonItem));
   }
 
+  /* ---------- update notice ---------- */
+
+  async function showUpdate() {
+    const res = await chrome.runtime.sendMessage({ type: 'update' }).catch(() => null);
+    if (!res?.ok) return;
+    const { available, ready, version, page, zip } = res;
+    $('#update').hidden = !available;
+    if (!available) return;
+    $('#update-title').textContent = ready ? `${version} is ready` : `Version ${version} is out`;
+    $('#update-text').textContent = ready
+      ? 'Reload the extension to use it, then refresh your open Twitch, Kick, YouTube and X tabs. No browser restart needed.'
+      : "Download it, extract it, and copy the files over the ones in your extension's folder. Then open this again to reload.";
+    $('#update-page').hidden = ready || !page;
+    $('#update-get').hidden = ready || !(zip || page);
+    $('#update-reload').hidden = !ready;
+    $('#update-page').onclick = () => chrome.tabs.create({ url: page });
+    $('#update-get').onclick = () => chrome.tabs.create({ url: zip || page });
+    $('#update-reload').onclick = () => chrome.runtime.reload();
+  }
+
   /* ---------- start ---------- */
 
   $('#version').textContent = `v${chrome.runtime.getManifest().version}`;
@@ -810,6 +830,7 @@
   setupBackup();
   setupFollowed();
   setupDrag();
+  showUpdate();
 
   [state.twitch.list, state.kick.list, state.youtube.list] = await Promise.all([store.getFavorites('twitch'), store.getFavorites('kick'), store.getFavorites('youtube')]);
   const saved = recall('nftw-platform');
