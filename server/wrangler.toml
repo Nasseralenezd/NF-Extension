@@ -4,7 +4,7 @@ compatibility_date = "2026-12-01"
 
 # The Client ID of your app on dev.twitch.tv (client type: Public). It isn't secret.
 [vars]
-TWITCH_CLIENT_ID = ""
+TWITCH_CLIENT_ID = "osiu8qz5wd7sc2vtpumwz708dmdflp"
 
 [[d1_databases]]
 binding = "DB"

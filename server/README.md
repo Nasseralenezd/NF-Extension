@@ -33,7 +33,7 @@ Set `SERVER` at the top of [`src/sync.js`](../src/sync.js) to the Worker's addre
 
 ## With Wrangler instead
 
-Fill in `database_id` and `TWITCH_CLIENT_ID` in [`wrangler.toml`](wrangler.toml), then run in this folder:
+Fill in `database_id` (and your own `TWITCH_CLIENT_ID`) in [`wrangler.toml`](wrangler.toml), then run in this folder:
 
 ```bash
 npx wrangler d1 execute nf-extension-sync --remote --file schema.sql
