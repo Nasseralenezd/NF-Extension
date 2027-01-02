@@ -11,19 +11,23 @@
   const TWITCH = 'https://www.twitch.tv';
   let armed = false;
 
-  // A scrolling box under the pointer keeps the wheel, and so does the
-  // extension's page while it can still scroll that way.
-  function scrollsItself(target, deltaY) {
-    for (let el = target instanceof Element ? target : null; el && el !== document.documentElement; el = el.parentElement || el.getRootNode().host || null) {
+  // A scrolling box under the pointer keeps the wheel. The extension's page
+  // itself never does: Twitch puts extensions on the player in frames with
+  // scrolling="no", so a page taller than the video only looks scrollable.
+  // That goes for <body> too, unless <html> has its own overflow: otherwise
+  // the body's overflow is the page's.
+  function scrollsItself(target) {
+    const root = document.documentElement;
+    for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement || el.getRootNode().host || null) {
+      if (el === document.body && getComputedStyle(root).overflowY === 'visible') continue;
       if (/auto|scroll|overlay/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) return true;
     }
-    const page = document.scrollingElement;
-    return !!page && (deltaY < 0 ? page.scrollTop > 0 : page.scrollTop + page.clientHeight < page.scrollHeight - 1);
+    return false;
   }
 
   function onWheel(event) {
     if (!armed || !event.deltaY || event.ctrlKey || event.defaultPrevented) return; // Ctrl + wheel is browser zoom
-    if (scrollsItself(event.target, event.deltaY)) return;
+    if (scrollsItself(event.target)) return;
     event.preventDefault();
     window.top.postMessage({ type: 'nftw-wheel', up: event.deltaY < 0 }, TWITCH);
   }

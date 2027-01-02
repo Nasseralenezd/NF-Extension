@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 — 2027-01-02
+
+- **Scroll volume** on Twitch turns the volume down again over Twitch extensions shown on the video. With some of them only scrolling up worked, and you had to move below the extension, to the player's bar, to scroll down. Lists inside those extensions still scroll.
+
 ## 1.11.0 — 2026-12-31
 
 - **Update notice:** the extension checks GitHub twice a day for a new version. When there is one, its icon shows NEW and the popup has a Download button. After you replace the files, **Reload** in the popup switches to the new version without restarting the browser.
